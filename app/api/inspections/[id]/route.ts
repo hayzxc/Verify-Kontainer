@@ -137,6 +137,16 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
         const updateData: Prisma.InspectionUpdateInput = {}
         if (adminData.status) updateData.status = adminData.status
         if (adminData.adminNotes !== undefined) updateData.adminNotes = adminData.adminNotes
+        if (adminData.photos !== undefined) {
+            updateData.photos = adminData.photos as Prisma.InputJsonValue
+        }
+        if (adminData.notes !== undefined) updateData.notes = adminData.notes
+        if (adminData.stackingDescription !== undefined) updateData.stackingDescription = adminData.stackingDescription
+        if (adminData.slicingDescription !== undefined) updateData.moistureDescription = adminData.slicingDescription
+        if (adminData.containerNumber !== undefined) updateData.containerNumber = adminData.containerNumber
+        if (adminData.inspectionLocationType !== undefined) updateData.inspectionLocationType = adminData.inspectionLocationType
+        if (adminData.inspectionLocationName !== undefined) updateData.inspectionLocationName = adminData.inspectionLocationName
+        if (adminData.verificationStage !== undefined) updateData.verificationStage = adminData.verificationStage
 
         const inspection = await db.inspection.update({
             where: { id },

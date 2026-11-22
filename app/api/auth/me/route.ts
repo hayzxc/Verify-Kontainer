@@ -2,6 +2,8 @@ import { NextResponse } from "next/server"
 import { verifySession } from "@/lib/auth"
 import { apiError } from "@/lib/api-response"
 
+export const runtime = "edge"
+
 export async function GET(req: Request) {
   try {
     const session = await verifySession(req)

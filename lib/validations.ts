@@ -55,6 +55,14 @@ export const InspectionResubmitSchema = z.object({
 export const AdminReviewPatchSchema = z.object({
     status: z.enum(["pending", "approved", "needs_correction"]).optional(),
     adminNotes: z.string().nullable().optional(),
+    photos: z.record(z.string(), PhotoValueSchema).optional(),
+    notes: z.string().nullable().optional(),
+    stackingDescription: z.string().nullable().optional(),
+    slicingDescription: z.string().nullable().optional(),
+    containerNumber: z.string().optional(),
+    inspectionLocationType: z.string().optional(),
+    inspectionLocationName: z.string().optional(),
+    verificationStage: z.string().optional(),
 });
 
 export const PaginationSchema = z.object({

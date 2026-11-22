@@ -3,13 +3,14 @@
 import { useState, useRef, useEffect, useCallback } from "react"
 import { Card } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
-import { X, Camera, CheckCircle2, CloudUpload, CloudOff, Loader2, Plus, ImageIcon } from "lucide-react"
+import { X, Camera, CheckCircle2, CloudUpload, CloudOff, Loader2, Plus, ImageIcon, UploadCloud } from "lucide-react"
 import { compressImageBase64, getBase64ByteSize, formatFileSize } from "@/lib/image-compression"
 import { isNativePlatform, captureNativePhoto } from "@/lib/capacitor-bridge"
 import { useAuth } from "@/lib/auth-context"
 import { CameraCapture } from "@/components/CameraCapture"
 import type { PhotoValue } from "@/types/inspection"
 import { normalizePhotos } from "@/types/inspection"
+import { cn } from "@/lib/utils"
 
 interface PhotoUploadProps {
   label: string
@@ -246,45 +247,99 @@ export function PhotoUpload({
     })()
   }
 
-  // ─── Gallery File Selection ────────────────────────────────────
-  const handleFileSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    if (!canUseGallery) {
-      alert("Akses galeri hanya diizinkan untuk Admin dan Petugas Verifikator.")
-      if (fileInputRef.current) fileInputRef.current.value = ""
-      return
-    }
-
-    const files = e.target.files
-    if (!files || files.length === 0) return
-
-    const remainingSlots = maxPhotos - entries.length
-    if (remainingSlots <= 0) {
-      alert(`Maksimal ${maxPhotos} foto telah tercapai.`)
-      if (fileInputRef.current) fileInputRef.current.value = ""
-      return
-    }
-
-    const filesToProcess = Array.from(files).slice(0, remainingSlots)
-    setIsCompressing(true)
-
-    try {
-      for (const file of filesToProcess) {
-        const base64Data = await new Promise<string>((resolve, reject) => {
-          const reader = new FileReader()
-          reader.onload = () => resolve(reader.result as string)
-          reader.onerror = reject
-          reader.readAsDataURL(file)
-        })
-
-        const compressed = await compressImageBase64(base64Data, 1280, 0.75)
-        await addPhoto(compressed)
+  // ─── Process Multiple Files (Gallery or Drag-and-Drop) ─────────
+  const processFiles = useCallback(
+    async (files: FileList | File[]) => {
+      if (!canUseGallery) {
+        alert("Akses galeri dan unggah file hanya diizinkan untuk Admin dan Petugas Verifikator.")
+        if (fileInputRef.current) fileInputRef.current.value = ""
+        return
       }
-    } catch (err) {
-      console.error("[PhotoUpload] Error processing gallery photo:", err)
-      alert("Gagal memproses foto dari galeri.")
-    } finally {
-      setIsCompressing(false)
-      if (fileInputRef.current) fileInputRef.current.value = ""
+
+      const fileArray = Array.from(files).filter((f) => f.type.startsWith("image/"))
+      if (fileArray.length === 0) {
+        if (files.length > 0) {
+          alert("Hanya file gambar (JPEG, PNG, WebP, dsb.) yang didukung.")
+        }
+        return
+      }
+
+      const remainingSlots = maxPhotos - entriesRef.current.length
+      if (remainingSlots <= 0) {
+        alert(`Maksimal ${maxPhotos} foto telah tercapai.`)
+        if (fileInputRef.current) fileInputRef.current.value = ""
+        return
+      }
+
+      const filesToProcess = fileArray.slice(0, remainingSlots)
+      setIsCompressing(true)
+
+      try {
+        for (const file of filesToProcess) {
+          const base64Data = await new Promise<string>((resolve, reject) => {
+            const reader = new FileReader()
+            reader.onload = () => resolve(reader.result as string)
+            reader.onerror = reject
+            reader.readAsDataURL(file)
+          })
+
+          const compressed = await compressImageBase64(base64Data, 1280, 0.75)
+          await addPhoto(compressed)
+        }
+      } catch (err) {
+        console.error("[PhotoUpload] Error processing files:", err)
+        alert("Gagal memproses file foto.")
+      } finally {
+        setIsCompressing(false)
+        if (fileInputRef.current) fileInputRef.current.value = ""
+      }
+    },
+    [canUseGallery, maxPhotos, addPhoto]
+  )
+
+  const handleFileSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
+    if (e.target.files) {
+      void processFiles(e.target.files)
+    }
+  }
+
+  // ─── Drag and Drop Support ─────────────────────────────────────
+  const [isDragging, setIsDragging] = useState(false)
+  const dragCounterRef = useRef(0)
+
+  const handleDragEnter = (e: React.DragEvent) => {
+    if (!canUseGallery) return
+    e.preventDefault()
+    e.stopPropagation()
+    dragCounterRef.current += 1
+    setIsDragging(true)
+  }
+
+  const handleDragOver = (e: React.DragEvent) => {
+    if (!canUseGallery) return
+    e.preventDefault()
+    e.stopPropagation()
+  }
+
+  const handleDragLeave = (e: React.DragEvent) => {
+    if (!canUseGallery) return
+    e.preventDefault()
+    e.stopPropagation()
+    dragCounterRef.current -= 1
+    if (dragCounterRef.current <= 0) {
+      setIsDragging(false)
+      dragCounterRef.current = 0
+    }
+  }
+
+  const handleDrop = (e: React.DragEvent) => {
+    if (!canUseGallery) return
+    e.preventDefault()
+    e.stopPropagation()
+    setIsDragging(false)
+    dragCounterRef.current = 0
+    if (e.dataTransfer.files && e.dataTransfer.files.length > 0) {
+      void processFiles(e.dataTransfer.files)
     }
   }
 
@@ -340,7 +395,27 @@ export function PhotoUpload({
   const hasLocalPhotos = totalLocalWeight > 0
 
   return (
-    <Card className="p-3 sm:p-4 shadow-xs border-border">
+    <Card
+      className={cn(
+        "p-3 sm:p-4 shadow-xs border-border transition-colors relative",
+        isDragging && "border-primary ring-2 ring-primary/20 bg-primary/5"
+      )}
+      onDragEnter={handleDragEnter}
+      onDragOver={handleDragOver}
+      onDragLeave={handleDragLeave}
+      onDrop={handleDrop}
+    >
+      {/* Drag & Drop Visual Indicator */}
+      {isDragging && (
+        <div className="absolute inset-0 z-30 bg-background/95 backdrop-blur-xs rounded-xl flex flex-col items-center justify-center p-4 border-2 border-dashed border-primary text-primary animate-in fade-in-0 duration-150">
+          <UploadCloud className="w-10 h-10 mb-2 animate-bounce" />
+          <p className="text-sm font-semibold">Lepaskan file foto di sini</p>
+          <p className="text-xs text-muted-foreground mt-0.5">
+            Maksimal {maxPhotos} foto per kategori
+          </p>
+        </div>
+      )}
+
       {/* Header */}
       <div className="flex items-center justify-between mb-2 sm:mb-3 gap-2">
         <label className="block text-xs sm:text-sm font-medium truncate">{label}</label>

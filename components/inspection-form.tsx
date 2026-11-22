@@ -323,8 +323,16 @@ export function InspectionForm({ onSave, onSelect, initialData }: InspectionForm
     <div className="space-y-6">
       <Card>
         <CardHeader>
-          <CardTitle>Entri Inspeksi Kontainer</CardTitle>
-          <CardDescription>Buat catatan inspeksi baru</CardDescription>
+          <CardTitle>
+            {initialData?.id
+              ? `Edit Inspeksi Kontainer ${initialData.containerNumber ? `(${initialData.containerNumber})` : ""}`
+              : "Entri Inspeksi Kontainer"}
+          </CardTitle>
+          <CardDescription>
+            {initialData?.id
+              ? "Perbarui data dan foto bukti inspeksi kontainer"
+              : "Buat catatan inspeksi baru"}
+          </CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
           {hasRestoredDraft && (
@@ -659,18 +667,24 @@ export function InspectionForm({ onSave, onSelect, initialData }: InspectionForm
                   ? "Mengunggah Foto..."
                   : isSubmitting && submitAction === "submit"
                   ? "Menyimpan..."
+                  : initialData?.id
+                  ? user?.role === "admin"
+                    ? "Simpan Perubahan Inspeksi"
+                    : "Kirim Ulang Perbaikan Ke Admin"
                   : "Kirim Inspeksi Ke Admin"}
               </Button>
-              <Button
-                type="submit"
-                variant="outline"
-                disabled={isSubmitting || isUploadingPhotos}
-                onClick={() => setSubmitAction("submit_and_add")}
-                className="w-full sm:w-auto h-11 text-sm font-medium"
-              >
-                <Plus className="w-4 h-4 mr-2" />
-                Simpan & Tambah Kontainer Lagi
-              </Button>
+              {!initialData?.id && (
+                <Button
+                  type="submit"
+                  variant="outline"
+                  disabled={isSubmitting || isUploadingPhotos}
+                  onClick={() => setSubmitAction("submit_and_add")}
+                  className="w-full sm:w-auto h-11 text-sm font-medium"
+                >
+                  <Plus className="w-4 h-4 mr-2" />
+                  Simpan & Tambah Kontainer Lagi
+                </Button>
+              )}
             </div>
           </form>
         </CardContent>

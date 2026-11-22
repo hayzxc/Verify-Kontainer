@@ -7,13 +7,14 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Badge } from "@/components/ui/badge"
 import { Textarea } from "@/components/ui/textarea"
-import { LogOut, Users, FileText, Container, Clock, CheckCircle, AlertCircle, Eye, Trash2, TrendingUp, FileSpreadsheet, Loader2, X } from "lucide-react"
+import { LogOut, Users, FileText, Container, Clock, CheckCircle, AlertCircle, Eye, Trash2, TrendingUp, FileSpreadsheet, Loader2, X, ImagePlus } from "lucide-react"
 import { NotificationBell } from "@/components/notification-bell"
 import { ThemeToggle } from "@/components/theme-toggle"
 import { InspectionFilters, type FilterState } from "@/components/inspection-filters"
 import { AnalyticsDashboard } from "@/components/analytics-dashboard"
 import { exportToCSV, exportToExcel } from "@/lib/export-utils"
 import { GooeyLoader } from "@/components/ui/gooey-loader"
+import { AdminPhotoEditDialog } from "@/components/admin-photo-edit-dialog"
 
 // ... inside AdminDashboard ...
 
@@ -88,6 +89,10 @@ export function AdminDashboard({ user }: { user: User }) {
   const [reviewDialogOpen, setReviewDialogOpen] = useState(false)
   const [reviewingInspection, setReviewingInspection] = useState<Inspection | null>(null)
   const [adminNotes, setAdminNotes] = useState("")
+  const [photoEditDialogOpen, setPhotoEditDialogOpen] = useState(false)
+  const [photoEditingInspection, setPhotoEditingInspection] = useState<Inspection | null>(null)
+  const [editingInspectionId, setEditingInspectionId] = useState<number | null>(null)
+  const [initialFormData, setInitialFormData] = useState<(InspectionData & { id?: number }) | undefined>(undefined)
   const [filters, setFilters] = useState<FilterState>({
     search: "",
     status: "",
@@ -209,31 +214,100 @@ export function AdminDashboard({ user }: { user: User }) {
 
   const handleSaveInspection = async (newInspection: InspectionData) => {
     try {
-      const res = await fetch("/api/inspections", {
-        method: "POST",
-        credentials: "include",
-        headers: getAuthHeaders(true),
-        body: JSON.stringify({
-          ...newInspection,
-          createdBy: user.name,
-          status: "approved", // Admin created is auto-approved
-        }),
-      })
+      if (editingInspectionId) {
+        const token = typeof window !== "undefined" ? localStorage.getItem("sessionToken") : null
+        const headers: Record<string, string> = { "Content-Type": "application/json" }
+        if (token) headers["Authorization"] = `Bearer ${token}`
 
-      if (!res.ok) {
-        const errData = await res.json().catch(() => null)
-        const errorMsg = errData?.error?.message || errData?.message || `Gagal menyimpan data (Status ${res.status}). Silakan coba lagi.`
-        throw new Error(errorMsg)
+        const res = await fetch(`/api/inspections/${editingInspectionId}`, {
+          method: "PATCH",
+          credentials: "include",
+          headers,
+          body: JSON.stringify(newInspection),
+        })
+
+        if (!res.ok) {
+          const errData = await res.json().catch(() => null)
+          const errorMsg =
+            errData?.error?.message || errData?.message || `Gagal memperbarui inspeksi (Status ${res.status}).`
+          throw new Error(errorMsg)
+        }
+
+        const resJson = await res.json()
+        const updatedInspection: Inspection = resJson.data || resJson
+        setInspections((prev) => prev.map((i) => (i.id === updatedInspection.id ? updatedInspection : i)))
+        setEditingInspectionId(null)
+        setInitialFormData(undefined)
+        alert("Inspeksi berhasil diperbarui oleh Admin!")
+      } else {
+        const res = await fetch("/api/inspections", {
+          method: "POST",
+          credentials: "include",
+          headers: getAuthHeaders(true),
+          body: JSON.stringify({
+            ...newInspection,
+            createdBy: user.name,
+            status: "approved", // Admin created is auto-approved
+          }),
+        })
+
+        if (!res.ok) {
+          const errData = await res.json().catch(() => null)
+          const errorMsg =
+            errData?.error?.message || errData?.message || `Gagal menyimpan data (Status ${res.status}). Silakan coba lagi.`
+          throw new Error(errorMsg)
+        }
+
+        const resJson = await res.json()
+        const savedInspection: Inspection = resJson.data || resJson
+        setInspections((prev) => [savedInspection, ...prev.filter((i) => i.id !== savedInspection.id)])
+        alert("Inspeksi berhasil disimpan dan disetujui!")
       }
-
-      const resJson = await res.json()
-      const savedInspection: Inspection = resJson.data || resJson
-      setInspections((prev) => [savedInspection, ...prev.filter((i) => i.id !== savedInspection.id)])
-      alert("Inspection saved successfully!")
-    } catch (error: any) {
+    } catch (error: unknown) {
       console.error("Error saving inspection:", error)
-      alert(error.message || "Gagal menyimpan data. Silakan coba lagi.")
+      const msg = error instanceof Error ? error.message : "Gagal menyimpan data. Silakan coba lagi."
+      alert(msg)
       throw error
+    }
+  }
+
+  const handleCancelEdit = () => {
+    setEditingInspectionId(null)
+    setInitialFormData(undefined)
+  }
+
+  const handleOpenPhotoEdit = async (inspection: Inspection) => {
+    if (!inspection.photos) {
+      try {
+        const token = typeof window !== "undefined" ? localStorage.getItem("sessionToken") : null
+        const headers: Record<string, string> = {}
+        if (token) headers["Authorization"] = `Bearer ${token}`
+
+        const res = await fetch(`/api/inspections/${inspection.id}`, {
+          credentials: "include",
+          headers,
+        })
+        if (res.ok) {
+          const fullData = (await res.json()) as Inspection
+          setPhotoEditingInspection(fullData)
+          setPhotoEditDialogOpen(true)
+          return
+        }
+      } catch (err) {
+        console.error("Failed to load full inspection for photo edit:", err)
+      }
+    }
+    setPhotoEditingInspection(inspection)
+    setPhotoEditDialogOpen(true)
+  }
+
+  const handlePhotoInspectionUpdated = (updated: Inspection) => {
+    setInspections((prev) => prev.map((i) => (i.id === updated.id ? { ...i, ...updated } : i)))
+    if (reviewingInspection && reviewingInspection.id === updated.id) {
+      setReviewingInspection((prev) => (prev ? { ...prev, ...updated } : null))
+    }
+    if (photoEditingInspection && photoEditingInspection.id === updated.id) {
+      setPhotoEditingInspection((prev) => (prev ? { ...prev, ...updated } : null))
     }
   }
 
@@ -655,7 +729,7 @@ export function AdminDashboard({ user }: { user: User }) {
                                 <p className="text-xs sm:text-sm bg-muted p-2 rounded mt-2">Catatan: {inspection.notes}</p>
                               )}
                             </div>
-                            <div className="flex items-center gap-2 pt-2.5 sm:pt-0 border-t sm:border-t-0 border-border justify-end w-full sm:w-auto">
+                            <div className="flex flex-wrap items-center gap-2 pt-2.5 sm:pt-0 border-t sm:border-t-0 border-border justify-end w-full sm:w-auto">
                               <Button
                                 variant="outline"
                                 size="sm"
@@ -665,6 +739,16 @@ export function AdminDashboard({ user }: { user: User }) {
                               >
                                 <Eye className="h-3.5 w-3.5 mr-1" />
                                 Lihat
+                              </Button>
+                              <Button
+                                size="sm"
+                                variant="outline"
+                                onClick={() => handleOpenPhotoEdit(inspection)}
+                                className="text-xs sm:text-sm text-blue-600 dark:text-blue-400 border-blue-200 dark:border-blue-900 hover:bg-blue-50 dark:hover:bg-blue-950/40"
+                                title="Lengkapi atau edit foto inspeksi ini"
+                              >
+                                <ImagePlus className="h-3.5 w-3.5 mr-1" />
+                                Lengkapi Foto
                               </Button>
                               <Button size="sm" onClick={() => handleOpenReview(inspection)} className="bg-primary text-primary-foreground text-xs sm:text-sm">
                                 Tinjau
@@ -684,7 +768,31 @@ export function AdminDashboard({ user }: { user: User }) {
           </TabsContent>
 
           <TabsContent value="form" className="mt-8">
-            <InspectionForm onSave={handleSaveInspection} onSelect={handleSelectInspection} />
+            {editingInspectionId && (
+              <div className="bg-amber-50 dark:bg-amber-950/40 border border-amber-300 dark:border-amber-800 rounded-lg p-3 sm:p-4 mb-4 flex items-center justify-between">
+                <div>
+                  <p className="font-semibold text-amber-900 dark:text-amber-200 text-sm">
+                    Mode Edit Inspeksi (Admin)
+                  </p>
+                  <p className="text-xs text-amber-700 dark:text-amber-400 mt-0.5">
+                    Memperbarui data inspeksi untuk kontainer: {initialFormData?.containerNumber || "-"}
+                  </p>
+                </div>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={handleCancelEdit}
+                  className="text-xs border-amber-300 dark:border-amber-700 text-amber-900 dark:text-amber-200 hover:bg-amber-100 dark:hover:bg-amber-900/40"
+                >
+                  Batal Edit
+                </Button>
+              </div>
+            )}
+            <InspectionForm
+              onSave={handleSaveInspection}
+              onSelect={handleSelectInspection}
+              initialData={initialFormData}
+            />
           </TabsContent>
 
           <TabsContent value="history" className="mt-8">
@@ -751,7 +859,7 @@ export function AdminDashboard({ user }: { user: User }) {
                                 {new Date(inspection.createdAt).toLocaleString("id-ID")}
                               </p>
                             </div>
-                            <div className="flex items-center gap-2 pt-2.5 sm:pt-0 border-t sm:border-t-0 border-border justify-end w-full sm:w-auto">
+                            <div className="flex flex-wrap items-center gap-2 pt-2.5 sm:pt-0 border-t sm:border-t-0 border-border justify-end w-full sm:w-auto">
                               <Button
                                 variant="outline"
                                 size="sm"
@@ -761,6 +869,16 @@ export function AdminDashboard({ user }: { user: User }) {
                               >
                                 <Eye className="h-3.5 w-3.5 mr-1" />
                                 Lihat
+                              </Button>
+                              <Button
+                                variant="outline"
+                                size="sm"
+                                onClick={() => handleOpenPhotoEdit(inspection)}
+                                className="text-xs sm:text-sm text-blue-600 dark:text-blue-400 border-blue-200 dark:border-blue-900 hover:bg-blue-50 dark:hover:bg-blue-950/40"
+                                title="Edit atau lengkapi foto inspeksi ini"
+                              >
+                                <ImagePlus className="h-3.5 w-3.5 mr-1" />
+                                Edit Foto
                               </Button>
                               {inspection.status !== "approved" && (
                                 <Button size="sm" variant="secondary" onClick={() => handleOpenReview(inspection)} className="text-xs sm:text-sm">
@@ -825,11 +943,26 @@ export function AdminDashboard({ user }: { user: User }) {
                 </div>
 
                 {/* Photo Verification Gallery */}
-                {reviewingInspection.photos && (
-                  <div className="space-y-2">
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between">
                     <label className="text-sm font-medium block">
                       📷 Verifikasi Foto Bukti Kontainer
                     </label>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => {
+                        setReviewDialogOpen(false)
+                        void handleOpenPhotoEdit(reviewingInspection)
+                      }}
+                      className="h-7 text-xs gap-1 border-primary/40 text-primary hover:bg-primary/10"
+                    >
+                      <ImagePlus className="h-3.5 w-3.5" />
+                      Lengkapi / Edit Foto
+                    </Button>
+                  </div>
+                  {reviewingInspection.photos && Object.keys(reviewingInspection.photos).length > 0 ? (
                     <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 max-h-60 overflow-y-auto p-2 bg-muted/40 rounded-lg border border-border">
                       {Object.entries(reviewingInspection.photos).flatMap(([key, value]) => {
                         if (!value) return []
@@ -859,8 +992,12 @@ export function AdminDashboard({ user }: { user: User }) {
                         ))
                       })}
                     </div>
-                  </div>
-                )}
+                  ) : (
+                    <div className="p-3 text-center bg-muted/40 rounded-lg border border-border text-xs text-muted-foreground">
+                      Belum ada foto bukti yang diunggah. Klik &quot;Lengkapi / Edit Foto&quot; di atas untuk melengkapi.
+                    </div>
+                  )}
+                </div>
 
                 <div>
                   <label className="text-sm font-medium mb-1.5 block">Catatan / Komentar Admin</label>
@@ -947,6 +1084,13 @@ export function AdminDashboard({ user }: { user: User }) {
             </Button>
           </div>
         )}
+
+        <AdminPhotoEditDialog
+          open={photoEditDialogOpen}
+          onOpenChange={setPhotoEditDialogOpen}
+          inspection={photoEditingInspection}
+          onInspectionUpdated={handlePhotoInspectionUpdated}
+        />
       </main>
     </div>
   )
