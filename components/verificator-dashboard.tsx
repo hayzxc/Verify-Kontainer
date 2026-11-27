@@ -1,6 +1,6 @@
 "use client"
 
-import { useState, useEffect, useCallback } from "react"
+import { useState, useEffect, useCallback, useRef } from "react"
 import type { User } from "@/lib/auth-context"
 import { Button } from "@/components/ui/button"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
@@ -96,8 +96,15 @@ export function VerificatorDashboard({ user }: { user: User }) {
 
   const { logout } = useAuth()
   const router = useRouter()
+  const lastLoadAtRef = useRef(0)
+  const activeTabRef = useRef(activeTab)
+
+  useEffect(() => {
+    activeTabRef.current = activeTab
+  }, [activeTab])
 
   const loadInspections = useCallback(async (currentFilters?: FilterState) => {
+    lastLoadAtRef.current = Date.now()
     try {
       const f = currentFilters || filters
       const params = new URLSearchParams({ limit: "100", createdBy: user.name })
@@ -136,7 +143,12 @@ export function VerificatorDashboard({ user }: { user: User }) {
   useEffect(() => {
     loadInspections()
     const interval = setInterval(() => loadInspections(), 30000)
-    const handleFocus = () => loadInspections()
+    const handleFocus = () => {
+      // Skip focus re-fetch while actively filling forms or within 10s cooldown to avoid mobile camera/picker reload pressure
+      if (activeTabRef.current !== "history") return
+      if (Date.now() - lastLoadAtRef.current < 10000) return
+      loadInspections()
+    }
     window.addEventListener("focus", handleFocus)
     return () => {
       clearInterval(interval)

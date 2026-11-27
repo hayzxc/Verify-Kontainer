@@ -34,11 +34,13 @@ export function useCameraStream(
       setErrorMessage(null)
 
       try {
+        const isPortrait =
+          typeof window !== "undefined" && window.innerHeight >= window.innerWidth
         const stream = await navigator.mediaDevices.getUserMedia({
           video: {
             facingMode: { ideal: facing },
-            width: { ideal: 1920 },
-            height: { ideal: 1080 },
+            width: { ideal: isPortrait ? 720 : 1280 },
+            height: { ideal: isPortrait ? 1280 : 720 },
           },
           audio: false,
         })

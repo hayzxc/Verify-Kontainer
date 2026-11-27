@@ -91,10 +91,7 @@ async function captureFrameAsFile(video: HTMLVideoElement): Promise<File | null>
   return new File([blob], fileName, { type: "image/jpeg" })
 }
 
-function useOverlayBehavior(
-  overlayRef: React.RefObject<HTMLDivElement | null>,
-  onClose: () => void
-): void {
+function useOverlayBehavior(onClose: () => void): void {
   const onCloseRef = useRef<() => void>(onClose)
 
   useEffect((): void => {
@@ -111,30 +108,13 @@ function useOverlayBehavior(
       }
     }
 
-    const handleFullscreenChange = (): void => {
-      if (document.fullscreenElement === null) {
-        onCloseRef.current()
-      }
-    }
-
     window.addEventListener("keydown", handleKeyDown)
-    document.addEventListener("fullscreenchange", handleFullscreenChange)
-
-    const overlayElement = overlayRef.current
-    if (overlayElement !== null && "requestFullscreen" in overlayElement) {
-      overlayElement.requestFullscreen().catch((): undefined => undefined)
-    }
 
     return (): void => {
       document.body.style.overflow = originalOverflow
       window.removeEventListener("keydown", handleKeyDown)
-      document.removeEventListener("fullscreenchange", handleFullscreenChange)
-
-      if (document.fullscreenElement !== null) {
-        document.exitFullscreen().catch((): undefined => undefined)
-      }
     }
-  }, [overlayRef])
+  }, [])
 }
 
 function CameraOverlay({ onClose, onCapture }: CameraOverlayProps): React.ReactElement | null {
@@ -142,10 +122,9 @@ function CameraOverlay({ onClose, onCapture }: CameraOverlayProps): React.ReactE
   const [isVideoReady, setIsVideoReady] = useState<boolean>(false)
   const [isCapturing, setIsCapturing] = useState<boolean>(false)
   const videoRef = useRef<HTMLVideoElement | null>(null)
-  const overlayRef = useRef<HTMLDivElement | null>(null)
 
   const { errorMessage, canSwitchCamera, isMirrored } = useCameraStream(facing, videoRef)
-  useOverlayBehavior(overlayRef, onClose)
+  useOverlayBehavior(onClose)
 
   const handleSwitchFacing = (): void => {
     setIsVideoReady(false)
@@ -184,7 +163,6 @@ function CameraOverlay({ onClose, onCapture }: CameraOverlayProps): React.ReactE
 
   return createPortal(
     <div
-      ref={overlayRef}
       className="fixed inset-0 z-[9999] h-[100dvh] w-screen bg-black select-none overflow-hidden"
     >
       <video
