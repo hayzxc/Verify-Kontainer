@@ -53,6 +53,25 @@ function SwitchCameraIcon(): React.ReactElement {
   )
 }
 
+function FlashIcon({ isOn }: { isOn: boolean }): React.ReactElement {
+  return (
+    <svg
+      aria-hidden="true"
+      className={isOn ? "size-6 text-amber-400" : "size-6 text-white"}
+      fill={isOn ? "currentColor" : "none"}
+      viewBox="0 0 24 24"
+      stroke="currentColor"
+      strokeWidth={2}
+    >
+      <path
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        d="M13 10V3L4 14h7v7l9-11h-7z"
+      />
+    </svg>
+  )
+}
+
 function canvasToBlob(canvas: HTMLCanvasElement): Promise<Blob | null> {
   return new Promise((resolve): void => {
     canvas.toBlob(
@@ -123,8 +142,19 @@ function CameraOverlay({ onClose, onCapture }: CameraOverlayProps): React.ReactE
   const [isCapturing, setIsCapturing] = useState<boolean>(false)
   const videoRef = useRef<HTMLVideoElement | null>(null)
 
-  const { errorMessage, canSwitchCamera, isMirrored } = useCameraStream(facing, videoRef)
+  const {
+    errorMessage,
+    canSwitchCamera,
+    isMirrored,
+    isFlashSupported,
+    isFlashOn,
+    toggleFlash,
+  } = useCameraStream(facing, videoRef)
   useOverlayBehavior(onClose)
+
+  const handleToggleFlash = (): void => {
+    void toggleFlash()
+  }
 
   const handleSwitchFacing = (): void => {
     setIsVideoReady(false)
@@ -163,7 +193,7 @@ function CameraOverlay({ onClose, onCapture }: CameraOverlayProps): React.ReactE
 
   return createPortal(
     <div
-      className="fixed inset-0 z-[9999] h-[100dvh] w-screen bg-black select-none overflow-hidden"
+      className="fixed inset-0 z-9999 h-[100dvh] w-screen bg-black select-none overflow-hidden"
     >
       <video
         ref={videoRef}
@@ -189,16 +219,30 @@ function CameraOverlay({ onClose, onCapture }: CameraOverlayProps): React.ReactE
           <CloseIcon />
         </button>
 
-        {canSwitchCamera && (
-          <button
-            type="button"
-            onClick={handleSwitchFacing}
-            className={ICON_BUTTON_CLASS}
-            aria-label="Ganti kamera"
-          >
-            <SwitchCameraIcon />
-          </button>
-        )}
+        <div className="flex items-center gap-2">
+          {isFlashSupported && (
+            <button
+              type="button"
+              onClick={handleToggleFlash}
+              className={ICON_BUTTON_CLASS}
+              aria-label={isFlashOn ? "Matikan flash" : "Nyalakan flash"}
+              aria-pressed={isFlashOn}
+            >
+              <FlashIcon isOn={isFlashOn} />
+            </button>
+          )}
+
+          {canSwitchCamera && (
+            <button
+              type="button"
+              onClick={handleSwitchFacing}
+              className={ICON_BUTTON_CLASS}
+              aria-label="Ganti kamera"
+            >
+              <SwitchCameraIcon />
+            </button>
+          )}
+        </div>
       </div>
 
       {errorMessage !== null && (

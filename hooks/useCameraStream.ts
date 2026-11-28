@@ -1,10 +1,21 @@
 import type React from "react"
-import { useState, useEffect } from "react"
+import { useState, useEffect, useRef, useCallback } from "react"
+
+interface TorchCapabilities extends MediaTrackCapabilities {
+  torch?: boolean
+}
+
+interface TorchConstraintSet extends MediaTrackConstraintSet {
+  torch?: boolean
+}
 
 interface UseCameraStreamResult {
   errorMessage: string | null
   canSwitchCamera: boolean
   isMirrored: boolean
+  isFlashSupported: boolean
+  isFlashOn: boolean
+  toggleFlash: () => Promise<void>
 }
 
 export function useCameraStream(
@@ -14,6 +25,9 @@ export function useCameraStream(
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
   const [canSwitchCamera, setCanSwitchCamera] = useState<boolean>(false)
   const [isMirrored, setIsMirrored] = useState<boolean>(false)
+  const [isFlashSupported, setIsFlashSupported] = useState<boolean>(false)
+  const [isFlashOn, setIsFlashOn] = useState<boolean>(false)
+  const videoTrackRef = useRef<MediaStreamTrack | null>(null)
 
   useEffect((): (() => void) => {
     let isCancelled = false
@@ -32,6 +46,8 @@ export function useCameraStream(
       }
 
       setErrorMessage(null)
+      setIsFlashSupported(false)
+      setIsFlashOn(false)
 
       try {
         const isPortrait =
@@ -59,7 +75,15 @@ export function useCameraStream(
           void videoRef.current.play().catch((): undefined => undefined)
         }
 
-        const videoTrack = stream.getVideoTracks().at(0)
+        const videoTrack = stream.getVideoTracks().at(0) ?? null
+        videoTrackRef.current = videoTrack
+
+        const capabilities =
+          videoTrack !== null && typeof videoTrack.getCapabilities === "function"
+            ? (videoTrack.getCapabilities() as TorchCapabilities)
+            : null
+        setIsFlashSupported(capabilities?.torch === true)
+
         const trackFacingMode = videoTrack?.getSettings().facingMode
         const isEnvironment =
           trackFacingMode === "environment" ||
@@ -107,6 +131,7 @@ export function useCameraStream(
 
     return (): void => {
       isCancelled = true
+      videoTrackRef.current = null
       if (activeStream !== null) {
         activeStream.getTracks().forEach((track): void => {
           track.stop()
@@ -118,9 +143,31 @@ export function useCameraStream(
     }
   }, [facing, videoRef])
 
+  const toggleFlash = useCallback(async (): Promise<void> => {
+    const track = videoTrackRef.current
+    if (track === null || !isFlashSupported) {
+      return
+    }
+
+    const nextFlashState = !isFlashOn
+    try {
+      await track.applyConstraints({
+        advanced: [{ torch: nextFlashState } as TorchConstraintSet],
+      })
+      if (videoTrackRef.current === track) {
+        setIsFlashOn(nextFlashState)
+      }
+    } catch {
+      // Ignore hardware/browser constraint errors so the camera remains usable.
+    }
+  }, [isFlashOn, isFlashSupported])
+
   return {
     errorMessage,
     canSwitchCamera,
     isMirrored,
+    isFlashSupported,
+    isFlashOn,
+    toggleFlash,
   }
 }
