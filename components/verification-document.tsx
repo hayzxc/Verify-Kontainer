@@ -18,6 +18,48 @@ import type { Inspection } from "@/types/inspection"
 import { StaticMap } from "@/components/static-map"
 import { cn } from "@/lib/utils"
 
+function sanitizeFilenamePart(value: string): string {
+  return value
+    .replace(/[<>:"/\\|?*\x00-\x1f]/g, "")
+    .trim()
+    .replace(/\s+/g, " ")
+}
+
+function buildVerificationDocumentBaseName(items: Inspection[], dateStr: string): string {
+  if (items.length === 0) {
+    return `Verifikasi-${dateStr}`
+  }
+
+  const stages = new Set(
+    items.map((item) => (item.verificationStage === "akhir" ? "akhir" : "awal"))
+  )
+  const stageLabel =
+    stages.size === 1
+      ? stages.has("akhir")
+        ? "Verifikasi Akhir"
+        : "Verifikasi Awal"
+      : "Verifikasi Awal-Akhir"
+
+  const shippers = Array.from(
+    new Set(items.map((item) => sanitizeFilenamePart(item.shipperName)).filter(Boolean))
+  )
+  const shipperPart =
+    shippers.length === 1
+      ? shippers[0]
+      : shippers.length > 1
+        ? `${shippers[0]} dkk`
+        : "Tanpa Shipper"
+
+  return `${stageLabel} - ${shipperPart} - ${dateStr}`
+}
+
+function escapeHtmlText(value: string): string {
+  return value
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+}
+
 export function VerificationDocument({ inspections }: { inspections: Inspection[] }) {
   const a4DocumentRef = useRef<HTMLDivElement>(null)
   const exportContainerRef = useRef<HTMLDivElement>(null)
@@ -274,7 +316,8 @@ export function VerificationDocument({ inspections }: { inspections: Inspection[
       }
 
       setGeneratingProgress("Mengunduh file PDF...")
-      const filename = `Dokumen-Verifikasi-${dateStr}.pdf`
+      const baseName = buildVerificationDocumentBaseName(inspectionsWithAddress, dateStr)
+      const filename = `${baseName}.pdf`
       pdf.save(filename)
     } catch (error) {
       console.error("Error generating PDF:", error)
@@ -297,10 +340,15 @@ export function VerificationDocument({ inspections }: { inspections: Inspection[
     const printWindow = window.open("", "_blank")
     if (!printWindow) return
 
+    const dateStr = new Date().toISOString().split("T")[0]
+    const documentTitle = escapeHtmlText(
+      buildVerificationDocumentBaseName(inspectionsWithAddress, dateStr)
+    )
+
     printWindow.document.write(`
       <html>
         <head>
-          <title>Print Dokumen Verifikasi</title>
+          <title>${documentTitle}</title>
           <style>
             * { -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; box-sizing: border-box; }
             @page { size: A4 portrait; margin: 6mm; }
