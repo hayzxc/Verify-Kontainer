@@ -115,17 +115,20 @@ export function AnalyticsDashboard({ inspections = [] }: { inspections?: Inspect
         fetchAnalytics()
     }, [fetchAnalytics])
 
+    // Exclude unsubmitted drafts if passed via prop
+    const submittedInspections = inspections.filter((i) => i.status !== "draft")
+
     // Get unique commodity options
-    const commodityOptions = Array.from(new Set(inspections.map((i) => i.commodityType).filter(Boolean)))
+    const commodityOptions = Array.from(new Set(submittedInspections.map((i) => i.commodityType).filter(Boolean)))
 
     const handleExportExcel = () => {
         const timestamp = new Date().toISOString().split("T")[0]
-        exportToExcel(inspections, `Laporan_Inspeksi_Kontainer_${timestamp}.xls`)
+        exportToExcel(submittedInspections, `Laporan_Inspeksi_Kontainer_${timestamp}.xls`)
     }
 
     const handleExportCSV = () => {
         const timestamp = new Date().toISOString().split("T")[0]
-        exportToCSV(inspections, `Laporan_Inspeksi_Kontainer_${timestamp}.csv`)
+        exportToCSV(submittedInspections, `Laporan_Inspeksi_Kontainer_${timestamp}.csv`)
     }
 
     return (

@@ -10,7 +10,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { PhotoUpload } from "./photo-upload"
 import { LocationTracker } from "./location-tracker"
 import { useAuth } from "@/lib/auth-context"
-import { MapPin, Camera, TreePine, Plus, ImagePlus, Calendar, RotateCcw, Trash2 } from "lucide-react"
+import { MapPin, Camera, TreePine, Plus, ImagePlus, Calendar, RotateCcw, Trash2, BookmarkPlus } from "lucide-react"
 import { normalizePhotos, type InspectionData, type LocationData, type PhotoValue } from "@/types/inspection"
 import {
   getInspectionDraftKey,
@@ -46,11 +46,12 @@ function buildFormData(initialData?: InspectionData): InspectionData {
 
 interface InspectionFormProps {
   onSave: (data: InspectionData) => Promise<void> | void
+  onSaveDraft?: (data: InspectionData) => Promise<void> | void
   onSelect: (data: InspectionData) => void
-  initialData?: InspectionData & { id?: number | string }
+  initialData?: InspectionData & { id?: number | string; status?: string }
 }
 
-export function InspectionForm({ onSave, onSelect, initialData }: InspectionFormProps) {
+export function InspectionForm({ onSave, onSaveDraft, onSelect, initialData }: InspectionFormProps) {
   const { user } = useAuth()
   const isVerificatorOrAdmin = user?.role === "verificator" || user?.role === "admin"
 
@@ -182,7 +183,73 @@ export function InspectionForm({ onSave, onSelect, initialData }: InspectionForm
   }
 
   const [isSubmitting, setIsSubmitting] = useState(false)
-  const [submitAction, setSubmitAction] = useState<"submit" | "submit_and_add">("submit")
+  const [submitAction, setSubmitAction] = useState<"submit" | "submit_and_add" | "save_draft">("submit")
+
+  const validatePhotosReady = (): boolean => {
+    if (isUploadingPhotos) {
+      alert("Mohon tunggu sebentar, foto sedang diunggah ke cloud storage...")
+      return false
+    }
+
+    const hasUnuploadedPhotos = Object.values(formData.photos || {}).some((val) => {
+      if (!val) return false
+      if (typeof val === "string") return val.startsWith("data:")
+      if (Array.isArray(val)) return val.some((v) => typeof v === "string" && v.startsWith("data:"))
+      return false
+    })
+
+    if (hasUnuploadedPhotos) {
+      alert(
+        "Terdapat foto yang belum berhasil diunggah ke cloud storage (ditandai tombol 'Retry'). Silakan klik tombol 'Retry' pada foto tersebut terlebih dahulu sebelum menyimpan."
+      )
+      return false
+    }
+
+    return true
+  }
+
+  const buildPayload = (): InspectionData => {
+    const targetDate = isVerificatorOrAdmin && customDateTime ? new Date(customDateTime) : new Date()
+    return {
+      ...formData,
+      createdAt: targetDate.toISOString(),
+      timestamp: targetDate.toLocaleString("id-ID"),
+      date: targetDate.toLocaleDateString("id-ID"),
+      time: targetDate.toLocaleTimeString("id-ID"),
+    }
+  }
+
+  const resetFormState = () => {
+    clearDraft(draftKey)
+    setHasRestoredDraft(false)
+    setDraftRestoredAt(null)
+    setFormData(buildFormData(undefined))
+    setCustomDateTime(toLocalDatetimeString(new Date()))
+  }
+
+  const handleSaveDraftClick = async () => {
+    if (!onSaveDraft) return
+    if (!formData.shipperName?.trim()) {
+      alert("Nama Shipper wajib diisi untuk menyimpan draft.")
+      return
+    }
+    if (!formData.commodityType?.trim()) {
+      alert("Silakan pilih Jenis Komoditi terlebih dahulu.")
+      return
+    }
+    if (!validatePhotosReady()) return
+
+    setSubmitAction("save_draft")
+    setIsSubmitting(true)
+    try {
+      await onSaveDraft(buildPayload())
+      resetFormState()
+    } catch (error) {
+      console.error("Error saving draft:", error)
+    } finally {
+      setIsSubmitting(false)
+    }
+  }
 
   const handleInputChange = (e: ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => {
     const { name, value } = e.target
@@ -217,38 +284,12 @@ export function InspectionForm({ onSave, onSelect, initialData }: InspectionForm
       return
     }
 
-    // 2. Check if photos are currently uploading to cloud
-    if (isUploadingPhotos) {
-      alert("Mohon tunggu sebentar, foto sedang diunggah ke cloud storage...")
-      return
-    }
-
-    // 3. Prevent submission if any photo failed to upload and remains in base64 format
-    const hasUnuploadedPhotos = Object.values(formData.photos || {}).some((val) => {
-      if (!val) return false
-      if (typeof val === "string") return val.startsWith("data:")
-      if (Array.isArray(val)) return val.some((v) => typeof v === "string" && v.startsWith("data:"))
-      return false
-    })
-
-    if (hasUnuploadedPhotos) {
-      alert(
-        "Terdapat foto yang belum berhasil diunggah ke cloud storage (ditandai tombol 'Retry'). Silakan klik tombol 'Retry' pada foto tersebut terlebih dahulu sebelum mengirim inspeksi."
-      )
-      return
-    }
+    if (!validatePhotosReady()) return
 
     setIsSubmitting(true)
 
     const targetDate = isVerificatorOrAdmin && customDateTime ? new Date(customDateTime) : new Date()
-
-    const inspection: InspectionData = {
-      ...formData,
-      createdAt: targetDate.toISOString(),
-      timestamp: targetDate.toLocaleString("id-ID"),
-      date: targetDate.toLocaleDateString("id-ID"),
-      time: targetDate.toLocaleTimeString("id-ID"),
-    }
+    const inspection = buildPayload()
 
     try {
       // Await saving to backend before modifying local state
@@ -283,31 +324,8 @@ export function InspectionForm({ onSave, onSelect, initialData }: InspectionForm
           })
         }
       } else {
-        clearDraft(draftKey)
-        setHasRestoredDraft(false)
-        setDraftRestoredAt(null)
-        setFormData({
-          shipperName: "",
-          commodityType: "",
-          containerNumber: "",
-          inspectionLocationType: "",
-          inspectionLocationName: "",
-          verificationStage: "awal",
-          notes: "",
-          location: null,
-          photos: {
-            shipper: null,
-            containerNumber: null,
-            commodity: null,
-            ispm: null,
-            stacking: null,
-            slicing: null,
-            additionalPhotos: [],
-          },
-          stackingDescription: "",
-          slicingDescription: "",
-        })
-        setCustomDateTime(toLocalDatetimeString(new Date()))
+        resetFormState()
+        void targetDate
       }
     } catch (error) {
       console.error("Error saving inspection:", error)
@@ -325,13 +343,17 @@ export function InspectionForm({ onSave, onSelect, initialData }: InspectionForm
         <CardHeader>
           <CardTitle>
             {initialData?.id
-              ? `Edit Inspeksi Kontainer ${initialData.containerNumber ? `(${initialData.containerNumber})` : ""}`
+              ? initialData.status === "draft"
+                ? `Lanjutkan Draft Inspeksi ${initialData.containerNumber ? `(${initialData.containerNumber})` : ""}`
+                : `Edit Inspeksi Kontainer ${initialData.containerNumber ? `(${initialData.containerNumber})` : ""}`
               : "Entri Inspeksi Kontainer"}
           </CardTitle>
           <CardDescription>
             {initialData?.id
-              ? "Perbarui data dan foto bukti inspeksi kontainer"
-              : "Buat catatan inspeksi baru"}
+              ? initialData.status === "draft"
+                ? "Lengkapi data, nomor kontainer, foto, dan GPS lalu kirim ke Admin"
+                : "Perbarui data dan foto bukti inspeksi kontainer"
+              : "Buat catatan inspeksi baru atau simpan ke draft sebelum ke lapangan"}
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
@@ -656,7 +678,7 @@ export function InspectionForm({ onSave, onSelect, initialData }: InspectionForm
               <LocationTracker onLocationUpdate={handleLocationUpdate} location={formData.location} />
             </div>
 
-            <div className="flex flex-col sm:flex-row gap-2.5 pt-4">
+            <div className="flex flex-col sm:flex-row flex-wrap gap-2.5 pt-4">
               <Button
                 type="submit"
                 disabled={isSubmitting || isUploadingPhotos}
@@ -668,11 +690,29 @@ export function InspectionForm({ onSave, onSelect, initialData }: InspectionForm
                   : isSubmitting && submitAction === "submit"
                   ? "Menyimpan..."
                   : initialData?.id
-                  ? user?.role === "admin"
+                  ? initialData.status === "draft"
+                    ? "Kirim Inspeksi Ke Admin"
+                    : user?.role === "admin"
                     ? "Simpan Perubahan Inspeksi"
                     : "Kirim Ulang Perbaikan Ke Admin"
                   : "Kirim Inspeksi Ke Admin"}
               </Button>
+              {onSaveDraft && (!initialData?.id || initialData.status === "draft") && (
+                <Button
+                  type="button"
+                  variant="secondary"
+                  disabled={isSubmitting || isUploadingPhotos}
+                  onClick={handleSaveDraftClick}
+                  className="w-full sm:w-auto h-11 text-sm font-medium gap-2"
+                >
+                  <BookmarkPlus className="w-4 h-4" />
+                  {isSubmitting && submitAction === "save_draft"
+                    ? "Menyimpan Draft..."
+                    : initialData?.status === "draft"
+                    ? "Simpan Perubahan Draft"
+                    : "Simpan ke Draft"}
+                </Button>
+              )}
               {!initialData?.id && (
                 <Button
                   type="submit"

@@ -10,7 +10,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { PhotoUpload } from "./photo-upload"
 import { LocationTracker } from "./location-tracker"
 import { useAuth } from "@/lib/auth-context"
-import { MapPin, Camera, TreePine, Upload, ImagePlus, Calendar, RotateCcw, Trash2 } from "lucide-react"
+import { MapPin, Camera, TreePine, Upload, ImagePlus, Calendar, RotateCcw, Trash2, BookmarkPlus } from "lucide-react"
 import type { BulkInspectionData, LocationData, PhotoValue } from "@/types/inspection"
 import {
     getBulkInspectionDraftKey,
@@ -22,9 +22,10 @@ import {
 
 interface BulkInspectionFormProps {
     onSave: (data: BulkInspectionData) => Promise<void> | void
+    onSaveDraft?: (data: BulkInspectionData) => Promise<void> | void
 }
 
-export function BulkInspectionForm({ onSave }: BulkInspectionFormProps) {
+export function BulkInspectionForm({ onSave, onSaveDraft }: BulkInspectionFormProps) {
     const { user } = useAuth()
     const isVerificatorOrAdmin = user?.role === "verificator" || user?.role === "admin"
 
@@ -156,6 +157,7 @@ export function BulkInspectionForm({ onSave }: BulkInspectionFormProps) {
     }
 
     const [isSubmitting, setIsSubmitting] = useState(false)
+    const [submitAction, setSubmitAction] = useState<"submit" | "draft">("submit")
 
     const handleInputChange = (e: ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => {
         const { name, value } = e.target
@@ -181,20 +183,17 @@ export function BulkInspectionForm({ onSave }: BulkInspectionFormProps) {
         setFormData(prev => ({ ...prev, containerNumbersText: text }))
     }
 
-    const handleSubmit = async (e: FormEvent) => {
-        e.preventDefault()
-
+    const buildValidatedBulkData = (): BulkInspectionData | null => {
         if (!formData.shipperName?.trim()) {
             alert("Nama Pengirim (Shipper) wajib diisi.")
-            return
+            return null
         }
 
         if (!formData.commodityType?.trim()) {
             alert("Silakan pilih Jenis Komoditi terlebih dahulu.")
-            return
+            return null
         }
 
-        // Parse container numbers
         const containerNumbers = formData.containerNumbersText
             .split(/[\n,]+/) // Split by newline or comma
             .map(s => s.trim())
@@ -202,12 +201,12 @@ export function BulkInspectionForm({ onSave }: BulkInspectionFormProps) {
 
         if (containerNumbers.length === 0) {
             alert("Mohon masukkan minimal satu nomor kontainer.")
-            return
+            return null
         }
 
         if (isUploadingPhotos) {
             alert("Mohon tunggu sebentar, foto sedang diunggah ke cloud storage...")
-            return
+            return null
         }
 
         const hasUnuploadedPhotos = Object.values(formData.photos || {}).some((val) => {
@@ -219,14 +218,12 @@ export function BulkInspectionForm({ onSave }: BulkInspectionFormProps) {
 
         if (hasUnuploadedPhotos) {
             alert("Beberapa foto gagal diunggah ke cloud storage. Silakan hapus dan ambil/unggah ulang foto yang bermasalah sebelum menyimpan.")
-            return
+            return null
         }
-
-        setIsSubmitting(true)
 
         const targetDate = isVerificatorOrAdmin && customDateTime ? new Date(customDateTime) : new Date()
 
-        const bulkData: BulkInspectionData = {
+        return {
             shipperName: formData.shipperName.trim(),
             commodityType: formData.commodityType,
             inspectionLocationType: formData.inspectionLocationType,
@@ -240,16 +237,45 @@ export function BulkInspectionForm({ onSave }: BulkInspectionFormProps) {
             slicingDescription: formData.slicingDescription,
             createdAt: targetDate.toISOString(),
         }
+    }
 
+    const resetBulkState = () => {
+        clearDraft(draftKey)
+        setHasRestoredDraft(false)
+        setDraftRestoredAt(null)
+        setFormData(createInitialFormState())
+        setCustomDateTime(toLocalDatetimeString(new Date()))
+    }
+
+    const handleSubmit = async (e: FormEvent) => {
+        e.preventDefault()
+        const bulkData = buildValidatedBulkData()
+        if (!bulkData) return
+
+        setSubmitAction("submit")
+        setIsSubmitting(true)
         try {
             await onSave(bulkData)
-            clearDraft(draftKey)
-            setHasRestoredDraft(false)
-            setDraftRestoredAt(null)
-            setFormData(createInitialFormState())
-            setCustomDateTime(toLocalDatetimeString(new Date()))
+            resetBulkState()
         } catch (error) {
             console.error("Error preparing bulk inspection:", error)
+        } finally {
+            setIsSubmitting(false)
+        }
+    }
+
+    const handleSaveDraftClick = async () => {
+        if (!onSaveDraft) return
+        const bulkData = buildValidatedBulkData()
+        if (!bulkData) return
+
+        setSubmitAction("draft")
+        setIsSubmitting(true)
+        try {
+            await onSaveDraft(bulkData)
+            resetBulkState()
+        } catch (error) {
+            console.error("Error saving bulk draft:", error)
         } finally {
             setIsSubmitting(false)
         }
@@ -600,10 +626,26 @@ export function BulkInspectionForm({ onSave }: BulkInspectionFormProps) {
                             <LocationTracker onLocationUpdate={handleLocationUpdate} location={formData.location} />
                         </div>
 
-                        <div className="flex gap-3 pt-4 border-t border-border">
-                            <Button type="submit" disabled={isSubmitting || isUploadingPhotos} className="flex-1">
-                                {isUploadingPhotos ? "Mengunggah Foto..." : isSubmitting ? "Memproses..." : "Buat Inspeksi Massal"}
+                        <div className="flex flex-col sm:flex-row gap-3 pt-4 border-t border-border">
+                            <Button type="submit" disabled={isSubmitting || isUploadingPhotos} className="flex-1 h-11">
+                                {isUploadingPhotos
+                                    ? "Mengunggah Foto..."
+                                    : isSubmitting && submitAction === "submit"
+                                    ? "Memproses..."
+                                    : "Buat Inspeksi Massal"}
                             </Button>
+                            {onSaveDraft && (
+                                <Button
+                                    type="button"
+                                    variant="secondary"
+                                    disabled={isSubmitting || isUploadingPhotos}
+                                    onClick={handleSaveDraftClick}
+                                    className="sm:w-auto h-11 gap-2"
+                                >
+                                    <BookmarkPlus className="w-4 h-4" />
+                                    {isSubmitting && submitAction === "draft" ? "Menyimpan Draft..." : "Simpan Semua ke Draft"}
+                                </Button>
+                            )}
                         </div>
                     </form>
                 </CardContent>

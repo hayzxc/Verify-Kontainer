@@ -10,6 +10,7 @@ const BulkInspectionSchema = z.object({
     shipperName: z.string().min(1, "Shipper name is required"),
     commodityType: z.string().min(1, "Commodity type is required"),
     containerNumbers: z.array(z.string().min(1)).min(1, "At least one container number is required"),
+    status: z.enum(["draft", "pending"]).optional().default("pending"),
     inspectionLocationType: z.string().optional(),
     inspectionLocationName: z.string().optional(),
     notes: z.string().optional(),
@@ -44,6 +45,7 @@ export async function POST(req: Request) {
             shipperName,
             commodityType,
             containerNumbers,
+            status,
             inspectionLocationType,
             inspectionLocationName,
             photos,
@@ -65,7 +67,8 @@ export async function POST(req: Request) {
             }
         }
 
-        const inspectorName = createdBy || session.name || "Unknown User"
+        const inspectorName = session.role === "admin" && createdBy ? createdBy : session.name || createdBy || "Unknown User"
+        const targetStatus = status === "draft" ? "draft" : "pending"
 
         // Use $transaction with individual creates to get IDs for notifications
         const inspections = await db.$transaction(
@@ -81,7 +84,7 @@ export async function POST(req: Request) {
                         notes,
                         stackingDescription,
                         moistureDescription: slicingDescription,
-                        status: "pending",
+                        status: targetStatus,
                         createdBy: inspectorName,
                         createdAt: customDate,
                         location: location || {},
@@ -108,17 +111,19 @@ export async function POST(req: Request) {
             )
         )
 
-        // Notify all admins about the bulk submission in background (non-blocking)
-        void Promise.allSettled(
-            inspections.map((insp) =>
-                notifyAdmins(
-                    "inspection_submitted",
-                    "Inspeksi Baru (Bulk)",
-                    `Inspeksi baru dari ${inspectorName} untuk ${shipperName} — ${insp.containerNumber}`,
-                    insp.id
+        // Notify admins only for submitted inspections (skip notifications for drafts)
+        if (targetStatus === "pending") {
+            void Promise.allSettled(
+                inspections.map((insp) =>
+                    notifyAdmins(
+                        "inspection_submitted",
+                        "Inspeksi Baru (Bulk)",
+                        `Inspeksi baru dari ${inspectorName} untuk ${shipperName} — ${insp.containerNumber}`,
+                        insp.id
+                    )
                 )
             )
-        )
+        }
 
         return apiSuccess({ count: inspections.length, inspections }, undefined, 201)
     } catch (error) {

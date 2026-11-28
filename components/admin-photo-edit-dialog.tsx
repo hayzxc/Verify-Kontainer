@@ -398,7 +398,7 @@ export function AdminPhotoEditDialog({
               <Button
                 type="button"
                 variant="secondary"
-                onClick={() => handleSave(inspection.status)}
+                onClick={() => handleSave(inspection.status === "draft" ? undefined : inspection.status)}
                 disabled={isSaving || isUploadingPhotos}
                 className="w-full sm:w-auto text-xs sm:text-sm font-medium"
               >

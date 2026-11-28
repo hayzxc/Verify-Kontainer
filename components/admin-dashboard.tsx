@@ -7,7 +7,9 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Badge } from "@/components/ui/badge"
 import { Textarea } from "@/components/ui/textarea"
-import { LogOut, Users, FileText, Container, Clock, CheckCircle, AlertCircle, Eye, Trash2, TrendingUp, FileSpreadsheet, Loader2, X, ImagePlus } from "lucide-react"
+import { LogOut, Users, FileText, Container, Clock, CheckCircle, AlertCircle, Eye, Trash2, TrendingUp, FileSpreadsheet, Loader2, X, ImagePlus, BookmarkCheck, Search } from "lucide-react"
+import { Input } from "@/components/ui/input"
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { NotificationBell } from "@/components/notification-bell"
 import { ThemeToggle } from "@/components/theme-toggle"
 import { InspectionFilters, type FilterState } from "@/components/inspection-filters"
@@ -59,6 +61,9 @@ export function AdminDashboard({ user }: { user: User }) {
     }
     return []
   })
+  const [drafts, setDrafts] = useState<Inspection[]>([])
+  const [draftSearch, setDraftSearch] = useState("")
+  const [draftVerificatorFilter, setDraftVerificatorFilter] = useState("all")
   const [users, setUsers] = useState<UserData[]>([])
   const [previewInspections, setPreviewInspections] = useState<Inspection[]>([])
   const [documentSelection, setDocumentSelection] = useState<Inspection[]>([])
@@ -67,7 +72,7 @@ export function AdminDashboard({ user }: { user: User }) {
   const [activeTab, setActiveTabState] = useState(() => {
     if (typeof window !== "undefined") {
       const saved = localStorage.getItem("admin_active_tab")
-      if (saved && ["review", "analytics", "form", "history", "users"].includes(saved)) {
+      if (saved && ["review", "drafts", "analytics", "form", "history", "users"].includes(saved)) {
         return saved
       }
     }
@@ -120,11 +125,11 @@ export function AdminDashboard({ user }: { user: User }) {
       const headers: Record<string, string> = {}
       if (token) headers["Authorization"] = `Bearer ${token}`
 
-      const res = await fetch(`/api/inspections?${params.toString()}`, {
-        credentials: "include",
-        headers,
-      })
-      if (res.status === 401) {
+      const [res, draftsRes] = await Promise.all([
+        fetch(`/api/inspections?${params.toString()}`, { credentials: "include", headers }),
+        fetch("/api/inspections?status=draft&limit=100", { credentials: "include", headers }),
+      ])
+      if (res.status === 401 || draftsRes.status === 401) {
         logout()
         router.push("/login")
         return
@@ -132,6 +137,10 @@ export function AdminDashboard({ user }: { user: User }) {
       const data = await res.json()
       const list = data.data || []
       setInspections(list)
+      if (draftsRes.ok) {
+        const draftData = await draftsRes.json()
+        setDrafts(draftData.data || [])
+      }
       if (typeof window !== "undefined") {
         try {
           sessionStorage.setItem("admin_inspections", JSON.stringify(list.slice(0, 50)))
@@ -204,6 +213,7 @@ export function AdminDashboard({ user }: { user: User }) {
       if (!res.ok) throw new Error("Failed to delete")
 
       setInspections((prev) => prev.filter((i) => i.id !== id))
+      setDrafts((prev) => prev.filter((i) => i.id !== id))
       // Also remove from selection if present
       setDocumentSelection((prev) => prev.filter((i) => i.id !== id))
     } catch (error) {
@@ -517,6 +527,19 @@ export function AdminDashboard({ user }: { user: User }) {
   const correctionCount = inspections.filter((i) => i.status === "needs_correction").length
 
   const pendingInspections = inspections.filter((i) => i.status === "pending")
+  const draftVerificatorOptions = [...new Set(drafts.map((d) => d.createdBy))].filter(Boolean)
+  const filteredDrafts = drafts.filter((d) => {
+    if (draftVerificatorFilter !== "all" && d.createdBy !== draftVerificatorFilter) return false
+    if (!draftSearch.trim()) return true
+    const q = draftSearch.toLowerCase()
+    return (
+      d.shipperName.toLowerCase().includes(q) ||
+      (d.containerNumber || "").toLowerCase().includes(q) ||
+      d.commodityType.toLowerCase().includes(q) ||
+      (d.inspectionLocationName || "").toLowerCase().includes(q) ||
+      d.createdBy.toLowerCase().includes(q)
+    )
+  })
 
   return (
     <div className="min-h-screen bg-background">
@@ -611,13 +634,22 @@ export function AdminDashboard({ user }: { user: User }) {
 
         <Tabs value={activeTab} onValueChange={setActiveTab} className="w-full">
           <div className="overflow-x-auto w-full no-scrollbar pb-1">
-            <TabsList className="grid w-full min-w-[540px] grid-cols-5 text-xs sm:text-sm">
+            <TabsList className="grid w-full min-w-[640px] grid-cols-6 text-xs sm:text-sm">
               <TabsTrigger value="review" className="relative text-xs sm:text-sm px-2">
                 <Clock className="h-3.5 w-3.5 mr-1 sm:mr-2" />
                 Tinjau
                 {pendingCount > 0 && (
                   <span className="ml-1 bg-yellow-500 text-white text-[10px] sm:text-xs rounded-full px-1.5 py-0.2">
                     {pendingCount}
+                  </span>
+                )}
+              </TabsTrigger>
+              <TabsTrigger value="drafts" className="relative text-xs sm:text-sm px-2">
+                <BookmarkCheck className="h-3.5 w-3.5 mr-1 sm:mr-2 text-blue-600" />
+                Draft
+                {drafts.length > 0 && (
+                  <span className="ml-1 bg-blue-600 text-white text-[10px] sm:text-xs rounded-full px-1.5 py-0.2">
+                    {drafts.length}
                   </span>
                 )}
               </TabsTrigger>
@@ -636,6 +668,122 @@ export function AdminDashboard({ user }: { user: User }) {
               </TabsTrigger>
             </TabsList>
           </div>
+
+          <TabsContent value="drafts" className="mt-8">
+            <Card>
+              <CardHeader>
+                <CardTitle className="flex items-center gap-2">
+                  <BookmarkCheck className="h-5 w-5 text-blue-600" />
+                  Draft Rencana Kerja Lapangan
+                </CardTitle>
+                <CardDescription>
+                  Pantau daftar rencana inspeksi (draft) yang dibuat petugas verifikator sebelum pelaksanaan di lapangan ({drafts.length} draft aktif)
+                </CardDescription>
+              </CardHeader>
+              <CardContent className="space-y-4">
+                {drafts.length > 0 && (
+                  <div className="flex flex-col sm:flex-row gap-3">
+                    <div className="relative flex-1">
+                      <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
+                      <Input
+                        placeholder="Cari shipper, nomor kontainer, komoditi, lokasi, atau petugas..."
+                        value={draftSearch}
+                        onChange={(e) => setDraftSearch(e.target.value)}
+                        className="pl-9"
+                      />
+                    </div>
+                    <Select value={draftVerificatorFilter} onValueChange={setDraftVerificatorFilter}>
+                      <SelectTrigger className="w-full sm:w-56">
+                        <SelectValue placeholder="Semua Petugas" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="all">Semua Petugas</SelectItem>
+                        {draftVerificatorOptions.map((name) => (
+                          <SelectItem key={name} value={name}>
+                            {name}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                )}
+
+                {filteredDrafts.length === 0 ? (
+                  <div className="text-center py-12">
+                    <BookmarkCheck className="h-12 w-12 text-muted-foreground/50 mx-auto mb-4" />
+                    <p className="text-lg font-medium">
+                      {drafts.length === 0 ? "Belum ada draft rencana kerja" : "Tidak ada draft yang cocok"}
+                    </p>
+                    <p className="text-muted-foreground text-sm">
+                      Draft yang disiapkan petugas verifikator sebelum turun ke lapangan akan tampil di sini secara terpisah dari inspeksi aktif.
+                    </p>
+                  </div>
+                ) : (
+                  <div className="space-y-4">
+                    {filteredDrafts.map((draft) => (
+                      <Card key={draft.id} className="border-blue-200 dark:border-blue-900/60 bg-blue-50/20 dark:bg-blue-950/10">
+                        <CardContent className="p-3 sm:p-4">
+                          <div className="flex flex-col sm:flex-row items-stretch sm:items-start justify-between gap-3">
+                            <div className="flex-1 min-w-0">
+                              <div className="flex items-center gap-2 mb-2 flex-wrap">
+                                <h3 className="font-semibold text-base sm:text-lg">{draft.shipperName}</h3>
+                                <Badge variant="secondary" className="bg-blue-100 text-blue-800 dark:bg-blue-900/60 dark:text-blue-200">
+                                  <BookmarkCheck className="h-3 w-3 mr-1" />
+                                  Draft (Rencana)
+                                </Badge>
+                                {getStageBadge(draft.verificationStage)}
+                              </div>
+                              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs sm:text-sm text-muted-foreground">
+                                <p>
+                                  No. Kontainer:{" "}
+                                  <span className="font-semibold text-foreground">{draft.containerNumber || "Belum diisi"}</span>
+                                </p>
+                                <p>
+                                  Komoditi:{" "}
+                                  <span className="font-medium text-foreground">{draft.commodityType}</span>
+                                </p>
+                                {draft.inspectionLocationName && (
+                                  <p>
+                                    Lokasi Pemeriksaan:{" "}
+                                    <span className="font-medium text-foreground">
+                                      {draft.inspectionLocationType === "depo" ? "Depo" : "Pabrik"} ({draft.inspectionLocationName})
+                                    </span>
+                                  </p>
+                                )}
+                                <p>
+                                  Petugas: <span className="font-medium text-foreground">{draft.createdBy}</span>
+                                </p>
+                                <p>
+                                  Dibuat:{" "}
+                                  <span className="font-medium text-foreground">
+                                    {new Date(draft.createdAt).toLocaleString("id-ID")}
+                                  </span>
+                                </p>
+                              </div>
+                              {draft.notes && (
+                                <p className="text-xs sm:text-sm bg-muted p-2 rounded mt-2">Catatan: {draft.notes}</p>
+                              )}
+                            </div>
+                            <div className="flex items-center justify-end gap-2 pt-2 sm:pt-0 border-t sm:border-t-0 border-border">
+                              <Button
+                                variant="destructive"
+                                size="sm"
+                                onClick={() => handleDelete(draft.id)}
+                                title="Hapus draft ini"
+                                className="text-xs sm:text-sm"
+                              >
+                                <Trash2 className="h-3.5 w-3.5" />
+                              </Button>
+                            </div>
+                          </div>
+                        </CardContent>
+                      </Card>
+                    ))}
+                  </div>
+                )}
+              </CardContent>
+            </Card>
+          </TabsContent>
 
           <TabsContent value="analytics" className="mt-8">
             <AnalyticsDashboard inspections={inspections} />

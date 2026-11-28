@@ -17,8 +17,10 @@ export async function GET(req: Request) {
         const dateFrom = searchParams.get("dateFrom") || ""
         const dateTo = searchParams.get("dateTo") || ""
 
-        // Build dynamic where clause
-        const where: Prisma.InspectionWhereInput = {}
+        // Build dynamic where clause (exclude unsubmitted drafts from analytics)
+        const where: Prisma.InspectionWhereInput = {
+            status: { not: "draft" },
+        }
 
         if (commodityType && commodityType !== "all") {
             where.commodityType = commodityType

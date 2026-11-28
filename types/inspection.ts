@@ -60,7 +60,7 @@ export interface Inspection extends InspectionData {
     id: number
     createdBy: string
     createdAt: string
-    status: "pending" | "approved" | "needs_correction"
+    status: "draft" | "pending" | "approved" | "needs_correction"
     adminNotes?: string
     /** DB column name — the form uses slicingDescription but the API returns this field */
     moistureDescription?: string

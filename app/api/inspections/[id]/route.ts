@@ -62,7 +62,7 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
 
         const currentInspection = await db.inspection.findUnique({
             where: { id },
-            select: { status: true, createdBy: true, shipperName: true }
+            select: { status: true, createdBy: true, shipperName: true, containerNumber: true }
         })
 
         if (!currentInspection) {
@@ -72,13 +72,13 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
         const isAdmin = session.role === "admin"
 
         if (!isAdmin) {
-            // Non-admin (User / Verificator) can ONLY update their own inspection if status is 'needs_correction'
+            // Non-admin (User / Verificator) can ONLY update their own inspection if status is 'draft' or 'needs_correction'
             if (currentInspection.createdBy !== session.name) {
                 return apiError("Forbidden: Anda tidak memiliki akses ke inspeksi ini", 403)
             }
 
-            if (currentInspection.status !== "needs_correction") {
-                return apiError("Inspeksi hanya dapat diperbarui jika berstatus Perlu Perbaikan", 403)
+            if (currentInspection.status !== "needs_correction" && currentInspection.status !== "draft") {
+                return apiError("Inspeksi hanya dapat diperbarui jika berstatus Draft atau Perlu Perbaikan", 403)
             }
 
             const parsed = InspectionResubmitSchema.safeParse(body)
@@ -87,13 +87,24 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
             }
 
             const data = parsed.data
+            const targetStatus =
+                currentInspection.status === "draft" && data.status === "draft"
+                    ? "draft"
+                    : "pending"
+
+            const effectiveContainerNumber =
+                data.containerNumber !== undefined ? data.containerNumber : currentInspection.containerNumber ?? ""
+            if (targetStatus === "pending" && !effectiveContainerNumber.trim()) {
+                return apiError("Nomor kontainer wajib diisi sebelum mengirim inspeksi", 400)
+            }
+
             const updatePayload: Prisma.InspectionUpdateInput = {
-                status: "pending",
+                status: targetStatus,
             }
 
             if (data.shipperName) updatePayload.shipperName = data.shipperName
             if (data.commodityType) updatePayload.commodityType = data.commodityType
-            if (data.containerNumber !== undefined) updatePayload.containerNumber = data.containerNumber
+            if (data.containerNumber !== undefined) updatePayload.containerNumber = data.containerNumber.trim()
             if (data.inspectionLocationType !== undefined) updatePayload.inspectionLocationType = data.inspectionLocationType
             if (data.inspectionLocationName !== undefined) updatePayload.inspectionLocationName = data.inspectionLocationName
             if (data.verificationStage !== undefined) updatePayload.verificationStage = data.verificationStage
@@ -118,12 +129,17 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
                 data: updatePayload,
             })
 
-            await notifyAdmins(
-                "inspection_submitted",
-                "Pengajuan Perbaikan",
-                `Inspeksi perbaikan dari ${currentInspection.createdBy} untuk ${data.shipperName || currentInspection.shipperName} telah dikirim ulang`,
-                id
-            )
+            if (targetStatus === "pending") {
+                const isFromDraft = currentInspection.status === "draft"
+                await notifyAdmins(
+                    "inspection_submitted",
+                    isFromDraft ? "Inspeksi Baru" : "Pengajuan Perbaikan",
+                    isFromDraft
+                        ? `Inspeksi baru dari ${currentInspection.createdBy} untuk ${data.shipperName || currentInspection.shipperName}`
+                        : `Inspeksi perbaikan dari ${currentInspection.createdBy} untuk ${data.shipperName || currentInspection.shipperName} telah dikirim ulang`,
+                    id
+                )
+            }
 
             return NextResponse.json(updatedInspection)
         }
@@ -134,6 +150,9 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
         }
 
         const adminData = parsedAdmin.data
+        if (currentInspection.status === "draft" && (adminData.status === "approved" || adminData.status === "needs_correction")) {
+            return apiError("Inspeksi berstatus draft belum dikirim oleh verifikator dan tidak dapat ditinjau", 400)
+        }
         const updateData: Prisma.InspectionUpdateInput = {}
         if (adminData.status) updateData.status = adminData.status
         if (adminData.adminNotes !== undefined) updateData.adminNotes = adminData.adminNotes
@@ -195,14 +214,22 @@ export async function DELETE(req: Request, { params }: { params: Promise<{ id: s
             return apiError("Unauthorized", 401)
         }
 
-        // Only admins can delete inspections
-        if (session.role !== "admin") {
-            return apiError("Forbidden", 403)
-        }
-
         const id = parseInspectionId(idString)
         if (!id) {
             return apiError("Invalid inspection ID", 400)
+        }
+
+        const existing = await db.inspection.findUnique({
+            where: { id },
+            select: { status: true, createdBy: true },
+        })
+        if (!existing) {
+            return apiError("Inspection not found", 404)
+        }
+
+        const isOwnDraft = existing.createdBy === session.name && existing.status === "draft"
+        if (session.role !== "admin" && !isOwnDraft) {
+            return apiError("Forbidden", 403)
         }
 
         await db.inspection.delete({

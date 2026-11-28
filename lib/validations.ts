@@ -24,7 +24,8 @@ export const PhotoValueSchema = z.union([
 export const InspectionSchema = z.object({
     shipperName: z.string().min(1, "Shipper name is required"),
     commodityType: z.string().min(1, "Commodity type is required"),
-    containerNumber: z.string().min(1, "Container number is required"),
+    containerNumber: z.string().optional().default(""),
+    status: z.enum(["draft", "pending", "approved"]).optional().default("pending"),
     inspectionLocationType: z.string().optional(),
     inspectionLocationName: z.string().optional(),
     verificationStage: z.string().optional(),
@@ -35,12 +36,21 @@ export const InspectionSchema = z.object({
     createdAt: z.string().optional(), // Custom inspection/upload date for verificator/admin
     location: z.any().optional(), // Using any for now as location structure can be complex, can be refined later
     photos: z.record(z.string(), z.any()).optional(), // Loose validation for photos map
+}).superRefine((data, ctx) => {
+    if (data.status !== "draft" && !data.containerNumber.trim()) {
+        ctx.addIssue({
+            code: z.ZodIssueCode.custom,
+            path: ["containerNumber"],
+            message: "Container number is required",
+        });
+    }
 });
 
 export const InspectionResubmitSchema = z.object({
     shipperName: z.string().min(1, "Shipper name is required").optional(),
     commodityType: z.string().min(1, "Commodity type is required").optional(),
     containerNumber: z.string().optional(),
+    status: z.enum(["draft", "pending"]).optional(),
     inspectionLocationType: z.string().optional(),
     inspectionLocationName: z.string().optional(),
     verificationStage: z.string().optional(),

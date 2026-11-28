@@ -8,7 +8,8 @@ import { Dialog, DialogClose, DialogContent, DialogDescription, DialogHeader, Di
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Badge } from "@/components/ui/badge"
 import { Checkbox } from "@/components/ui/checkbox"
-import { LogOut, Clock, CheckCircle, AlertCircle, Plus, FileText, Loader2, X } from "lucide-react"
+import { LogOut, Clock, CheckCircle, AlertCircle, Plus, FileText, Loader2, X, BookmarkCheck, Play, Trash2, Search } from "lucide-react"
+import { Input } from "@/components/ui/input"
 import { NotificationBell } from "@/components/notification-bell"
 import { ThemeToggle } from "@/components/theme-toggle"
 import { InspectionFilters, type FilterState } from "@/components/inspection-filters"
@@ -52,12 +53,15 @@ export function VerificatorDashboard({ user }: { user: User }) {
     }
     return []
   })
+  const [drafts, setDrafts] = useState<Inspection[]>([])
+  const [draftSearch, setDraftSearch] = useState("")
+  const [deletingDraftId, setDeletingDraftId] = useState<number | null>(null)
   const [documentInspections, setDocumentInspections] = useState<Inspection[]>([])
   const [showDocumentPreview, setShowDocumentPreview] = useState(false)
   const [activeTab, setActiveTabState] = useState(() => {
     if (typeof window !== "undefined") {
       const saved = localStorage.getItem("verificator_active_tab")
-      if (saved && ["form", "bulk", "history"].includes(saved)) {
+      if (saved && ["form", "bulk", "drafts", "history"].includes(saved)) {
         return saved
       }
     }
@@ -76,7 +80,8 @@ export function VerificatorDashboard({ user }: { user: User }) {
       localStorage.setItem("verificator_active_tab", activeTab)
     }
   }, [activeTab])
-  const [initialFormData, setInitialFormData] = useState<InspectionData | undefined>(undefined)
+  const [initialFormData, setInitialFormData] = useState<(InspectionData & { id?: number; status?: string }) | undefined>(undefined)
+  const [editingInspectionStatus, setEditingInspectionStatus] = useState<"draft" | "needs_correction" | null>(null)
   const [lastSavedInspection, setLastSavedInspection] = useState<Inspection | null>(null)
   const [filters, setFilters] = useState<FilterState>({
     search: "",
@@ -118,11 +123,13 @@ export function VerificatorDashboard({ user }: { user: User }) {
       const headers: Record<string, string> = {}
       if (token) headers["Authorization"] = `Bearer ${token}`
 
-      const res = await fetch(`/api/inspections?${params.toString()}`, {
-        credentials: "include",
-        headers,
-      })
-      if (res.status === 401) {
+      const draftParams = new URLSearchParams({ limit: "100", status: "draft", createdBy: user.name })
+      const [res, draftsRes] = await Promise.all([
+        fetch(`/api/inspections?${params.toString()}`, { credentials: "include", headers }),
+        fetch(`/api/inspections?${draftParams.toString()}`, { credentials: "include", headers }),
+      ])
+
+      if (res.status === 401 || draftsRes.status === 401) {
         logout()
         router.push("/login")
         return
@@ -130,6 +137,10 @@ export function VerificatorDashboard({ user }: { user: User }) {
       const data = await res.json()
       const list = data.data || []
       setInspections(list)
+      if (draftsRes.ok) {
+        const draftData = await draftsRes.json()
+        setDrafts(draftData.data || [])
+      }
       if (typeof window !== "undefined") {
         try {
           sessionStorage.setItem(`inspections_${user.name}`, JSON.stringify(list.slice(0, 50)))
@@ -145,7 +156,7 @@ export function VerificatorDashboard({ user }: { user: User }) {
     const interval = setInterval(() => loadInspections(), 30000)
     const handleFocus = () => {
       // Skip focus re-fetch while actively filling forms or within 10s cooldown to avoid mobile camera/picker reload pressure
-      if (activeTabRef.current !== "history") return
+      if (activeTabRef.current !== "history" && activeTabRef.current !== "drafts") return
       if (Date.now() - lastLoadAtRef.current < 10000) return
       loadInspections()
     }
@@ -173,17 +184,18 @@ export function VerificatorDashboard({ user }: { user: User }) {
 
   const handleSaveInspection = async (newInspection: InspectionData) => {
     try {
-      const token = typeof window !== "undefined" ? localStorage.getItem("sessionToken") : null
-      const headers: Record<string, string> = { "Content-Type": "application/json" }
-      if (token) headers["Authorization"] = `Bearer ${token}`
+      const headers: Record<string, string> = { "Content-Type": "application/json", ...getAuthHeaders() }
 
       if (editingInspectionId) {
-        // Resubmit updated inspection for admin re-verification
+        const wasDraft = editingInspectionStatus === "draft"
         const res = await fetch(`/api/inspections/${editingInspectionId}`, {
           method: "PATCH",
           credentials: "include",
           headers,
-          body: JSON.stringify(newInspection),
+          body: JSON.stringify({
+            ...newInspection,
+            status: "pending",
+          }),
         })
 
         if (!res.ok) {
@@ -194,10 +206,21 @@ export function VerificatorDashboard({ user }: { user: User }) {
 
         const resJson = await res.json()
         const updatedInspection: Inspection = resJson.data || resJson
-        setInspections((prev) => prev.map(i => i.id === updatedInspection.id ? updatedInspection : i))
+        if (wasDraft) {
+          setDrafts((prev) => prev.filter((d) => d.id !== updatedInspection.id))
+          setInspections((prev) => [updatedInspection, ...prev.filter((i) => i.id !== updatedInspection.id)])
+          setLastSavedInspection(updatedInspection)
+        } else {
+          setInspections((prev) => prev.map((i) => (i.id === updatedInspection.id ? updatedInspection : i)))
+        }
         setEditingInspectionId(null)
+        setEditingInspectionStatus(null)
         setInitialFormData(undefined)
-        alert("Inspeksi perbaikan berhasil dikirim ulang ke Admin untuk verifikasi!")
+        alert(
+          wasDraft
+            ? "Draft berhasil dilengkapi dan dikirim ke Admin untuk verifikasi!"
+            : "Inspeksi perbaikan berhasil dikirim ulang ke Admin untuk verifikasi!"
+        )
       } else {
         // Create new inspection
         const res = await fetch("/api/inspections", {
@@ -206,6 +229,7 @@ export function VerificatorDashboard({ user }: { user: User }) {
           headers,
           body: JSON.stringify({
             ...newInspection,
+            status: "pending",
             createdBy: user.name,
           }),
         })
@@ -222,48 +246,151 @@ export function VerificatorDashboard({ user }: { user: User }) {
         setLastSavedInspection(savedInspection)
         alert("Inspeksi berhasil dikirim ke Admin untuk verifikasi!")
       }
-    } catch (error: any) {
+    } catch (error: unknown) {
       console.error("Error saving inspection:", error)
-      alert(error.message || "Gagal menyimpan data. Silakan coba lagi.")
+      alert(error instanceof Error ? error.message : "Gagal menyimpan data. Silakan coba lagi.")
       throw error
+    }
+  }
+
+  const handleSaveDraftInspection = async (draftData: InspectionData) => {
+    try {
+      const headers: Record<string, string> = { "Content-Type": "application/json", ...getAuthHeaders() }
+
+      if (editingInspectionId && editingInspectionStatus === "draft") {
+        const res = await fetch(`/api/inspections/${editingInspectionId}`, {
+          method: "PATCH",
+          credentials: "include",
+          headers,
+          body: JSON.stringify({
+            ...draftData,
+            status: "draft",
+          }),
+        })
+        if (!res.ok) {
+          const errData = await res.json().catch(() => null)
+          throw new Error(errData?.error?.message || errData?.message || `Gagal memperbarui draft (Status ${res.status}).`)
+        }
+        const resJson = await res.json()
+        const updatedDraft: Inspection = resJson.data || resJson
+        setDrafts((prev) => prev.map((d) => (d.id === updatedDraft.id ? updatedDraft : d)))
+        setEditingInspectionId(null)
+        setEditingInspectionStatus(null)
+        setInitialFormData(undefined)
+        alert("Perubahan draft berhasil disimpan!")
+        setActiveTab("drafts")
+      } else {
+        const res = await fetch("/api/inspections", {
+          method: "POST",
+          credentials: "include",
+          headers,
+          body: JSON.stringify({
+            ...draftData,
+            status: "draft",
+            createdBy: user.name,
+          }),
+        })
+        if (!res.ok) {
+          const errData = await res.json().catch(() => null)
+          throw new Error(errData?.error?.message || errData?.message || `Gagal menyimpan draft (Status ${res.status}).`)
+        }
+        const resJson = await res.json()
+        const savedDraft: Inspection = resJson.data || resJson
+        setDrafts((prev) => [savedDraft, ...prev.filter((d) => d.id !== savedDraft.id)])
+        alert("Draft inspeksi berhasil disimpan ke server!")
+        setActiveTab("drafts")
+      }
+    } catch (error: unknown) {
+      console.error("Error saving draft inspection:", error)
+      alert(error instanceof Error ? error.message : "Gagal menyimpan draft. Silakan coba lagi.")
+      throw error
+    }
+  }
+
+  const submitBulk = async (bulkData: BulkInspectionData, status: "pending" | "draft") => {
+    const headers: Record<string, string> = { "Content-Type": "application/json", ...getAuthHeaders() }
+    const res = await fetch("/api/inspections/bulk", {
+      method: "POST",
+      credentials: "include",
+      headers,
+      body: JSON.stringify({
+        ...bulkData,
+        status,
+        createdBy: user.name,
+      }),
+    })
+
+    if (!res.ok) {
+      const errData = await res.json().catch(() => null)
+      const errorMsg = errData?.error?.message || errData?.message || `Gagal menyimpan data (Status ${res.status}). Silakan coba lagi.`
+      throw new Error(errorMsg)
+    }
+
+    const resJson = await res.json()
+    const createdList: Inspection[] = resJson?.data?.inspections || []
+    const count: number = resJson?.data?.count || createdList.length
+    const createdIds = new Set(createdList.map((i) => i.id))
+
+    if (status === "draft") {
+      if (createdList.length > 0) {
+        setDrafts((prev) => [...createdList, ...prev.filter((d) => !createdIds.has(d.id))])
+      }
+      alert(`${count} draft inspeksi berhasil disimpan ke server!`)
+      setActiveTab("drafts")
+    } else {
+      if (createdList.length > 0) {
+        setInspections((prev) => [...createdList, ...prev.filter((i) => !createdIds.has(i.id))])
+      }
+      alert(`${count} inspeksi massal berhasil dikirim ke Admin untuk verifikasi!`)
+      setActiveTab("history")
     }
   }
 
   const handleSaveBulkInspection = async (bulkData: BulkInspectionData) => {
     try {
-      const token = typeof window !== "undefined" ? localStorage.getItem("sessionToken") : null
-      const headers: Record<string, string> = { "Content-Type": "application/json" }
-      if (token) headers["Authorization"] = `Bearer ${token}`
+      await submitBulk(bulkData, "pending")
+    } catch (error: unknown) {
+      console.error("Error saving bulk inspection:", error)
+      alert(error instanceof Error ? error.message : "Gagal menyimpan inspeksi massal. Silakan coba lagi.")
+      throw error
+    }
+  }
 
-      const res = await fetch("/api/inspections/bulk", {
-        method: "POST",
+  const handleSaveBulkDraft = async (bulkData: BulkInspectionData) => {
+    try {
+      await submitBulk(bulkData, "draft")
+    } catch (error: unknown) {
+      console.error("Error saving bulk draft:", error)
+      alert(error instanceof Error ? error.message : "Gagal menyimpan draft massal. Silakan coba lagi.")
+      throw error
+    }
+  }
+
+  const handleDeleteDraft = async (id: number) => {
+    if (deletingDraftId !== null) return
+    if (!confirm("Hapus draft inspeksi ini? Tindakan ini tidak dapat dibatalkan.")) return
+    setDeletingDraftId(id)
+    try {
+      const res = await fetch(`/api/inspections/${id}`, {
+        method: "DELETE",
         credentials: "include",
-        headers,
-        body: JSON.stringify({
-          ...bulkData,
-          createdBy: user.name,
-        }),
+        headers: getAuthHeaders(),
       })
-
       if (!res.ok) {
         const errData = await res.json().catch(() => null)
-        const errorMsg = errData?.error?.message || errData?.message || `Gagal menyimpan inspeksi massal (Status ${res.status}). Silakan coba lagi.`
-        throw new Error(errorMsg)
+        throw new Error(errData?.error?.message || "Gagal menghapus draft")
       }
-
-      const resJson = await res.json()
-      const createdList: Inspection[] = resJson?.data?.inspections || []
-      const count: number = resJson?.data?.count || createdList.length
-      if (createdList.length > 0) {
-        const createdIds = new Set(createdList.map((i) => i.id))
-        setInspections((prev) => [...createdList, ...prev.filter((i) => !createdIds.has(i.id))])
+      setDrafts((prev) => prev.filter((d) => d.id !== id))
+      if (editingInspectionId === id) {
+        setEditingInspectionId(null)
+        setEditingInspectionStatus(null)
+        setInitialFormData(undefined)
       }
-      alert(`${count} inspeksi massal berhasil dikirim ke Admin untuk verifikasi!`)
-      setActiveTab("history")
-    } catch (error: any) {
-      console.error("Error saving bulk inspection:", error)
-      alert(error.message || "Gagal menyimpan inspeksi massal. Silakan coba lagi.")
-      throw error
+    } catch (error: unknown) {
+      console.error("Failed to delete draft:", error)
+      alert(error instanceof Error ? error.message : "Gagal menghapus draft.")
+    } finally {
+      setDeletingDraftId(null)
     }
   }
 
@@ -349,12 +476,12 @@ export function VerificatorDashboard({ user }: { user: User }) {
 
   const clearSelection = () => setDocSelection(new Set())
 
-  const handleEditResubmit = async (inspection: Inspection) => {
+  const openInspectionInForm = async (inspection: Inspection) => {
     if (loadingEditId !== null) return
 
     setLoadingEditId(inspection.id)
     try {
-      // List endpoint excludes photos and wood descriptions; fetch the full record before entering edit mode.
+      // List endpoint excludes photos and wood descriptions; fetch the full record before entering form.
       const res = await fetch(`/api/inspections/${inspection.id}`, {
         credentials: "include",
         headers: getAuthHeaders(),
@@ -374,8 +501,12 @@ export function VerificatorDashboard({ user }: { user: User }) {
       }
 
       const fullInspection: Inspection = await res.json()
+      const mode: "draft" | "needs_correction" = fullInspection.status === "draft" ? "draft" : "needs_correction"
       setEditingInspectionId(fullInspection.id)
+      setEditingInspectionStatus(mode)
       setInitialFormData({
+        id: fullInspection.id,
+        status: fullInspection.status,
         shipperName: fullInspection.shipperName,
         commodityType: fullInspection.commodityType,
         containerNumber: fullInspection.containerNumber || "",
@@ -387,22 +518,26 @@ export function VerificatorDashboard({ user }: { user: User }) {
         photos: normalizeInspectionPhotos(fullInspection.photos),
         stackingDescription: fullInspection.stackingDescription || "",
         slicingDescription: fullInspection.moistureDescription || "",
-        createdAt: fullInspection.createdAt,
+        // For draft plans, default verification clock to current time at the field instead of when the draft was planned
+        createdAt: mode === "draft" ? undefined : fullInspection.createdAt,
       })
       setActiveTab("form")
       window.scrollTo({ top: 0, behavior: "smooth" })
     } catch (error) {
-      console.error("Failed to load full inspection for revision:", error)
+      console.error("Failed to load full inspection:", error)
       alert("Gagal memuat detail dan foto inspeksi. Periksa koneksi Anda lalu coba lagi.")
     } finally {
       setLoadingEditId(null)
     }
   }
 
+  const handleEditResubmit = openInspectionInForm
+
   const handleDuplicate = async (inspection: Inspection) => {
-    let sourceData = inspection
+    const sourceData = inspection
 
     setEditingInspectionId(null)
+    setEditingInspectionStatus(null)
     setInitialFormData({
       shipperName: sourceData.shipperName,
       commodityType: sourceData.commodityType,
@@ -431,6 +566,16 @@ export function VerificatorDashboard({ user }: { user: User }) {
   const pendingCount = inspections.filter((i) => i.status === "pending").length
   const approvedCount = inspections.filter((i) => i.status === "approved").length
   const correctionCount = inspections.filter((i) => i.status === "needs_correction").length
+  const filteredDrafts = drafts.filter((d) => {
+    if (!draftSearch.trim()) return true
+    const q = draftSearch.toLowerCase()
+    return (
+      d.shipperName.toLowerCase().includes(q) ||
+      (d.containerNumber || "").toLowerCase().includes(q) ||
+      d.commodityType.toLowerCase().includes(q) ||
+      (d.inspectionLocationName || "").toLowerCase().includes(q)
+    )
+  })
 
   const getStatusBadge = (status: string) => {
     switch (status) {
@@ -524,8 +669,21 @@ export function VerificatorDashboard({ user }: { user: User }) {
       </header>
 
       <main className="max-w-7xl mx-auto px-3 sm:px-4 py-4 sm:py-8">
-        <div className="grid grid-cols-3 gap-2 sm:gap-4 mb-6 sm:mb-8">
-          <Card className="p-2 sm:p-4">
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 sm:gap-4 mb-6 sm:mb-8">
+          <Card className="p-2.5 sm:p-4">
+            <CardHeader className="p-0 pb-1 sm:pb-2">
+              <CardTitle className="text-[11px] sm:text-sm font-medium text-muted-foreground flex items-center gap-1 sm:gap-2 truncate">
+                <BookmarkCheck className="h-3.5 w-3.5 sm:h-4 sm:w-4 text-blue-600 shrink-0" />
+                <span className="truncate">Draft Rencana</span>
+              </CardTitle>
+            </CardHeader>
+            <CardContent className="p-0">
+              <p className="text-lg sm:text-3xl font-bold text-blue-600">{drafts.length}</p>
+              <p className="text-[10px] sm:text-xs text-muted-foreground mt-0.5 truncate">Siap verifikasi</p>
+            </CardContent>
+          </Card>
+
+          <Card className="p-2.5 sm:p-4">
             <CardHeader className="p-0 pb-1 sm:pb-2">
               <CardTitle className="text-[11px] sm:text-sm font-medium text-muted-foreground flex items-center gap-1 sm:gap-2 truncate">
                 <Clock className="h-3.5 w-3.5 sm:h-4 sm:w-4 text-yellow-600 shrink-0" />
@@ -566,41 +724,83 @@ export function VerificatorDashboard({ user }: { user: User }) {
         </div>
 
         <Tabs value={activeTab} onValueChange={setActiveTab} className="w-full">
-          <TabsList className="grid w-full grid-cols-3">
-            <TabsTrigger value="form">Inspeksi Baru</TabsTrigger>
-            <TabsTrigger value="bulk">Inspeksi Massal</TabsTrigger>
-            <TabsTrigger value="history">Inspeksiku</TabsTrigger>
-          </TabsList>
+          <div className="overflow-x-auto w-full no-scrollbar pb-1">
+            <TabsList className="grid w-full min-w-[380px] grid-cols-4 text-xs sm:text-sm">
+              <TabsTrigger value="form" className="px-2">Inspeksi Baru</TabsTrigger>
+              <TabsTrigger value="bulk" className="px-2">Massal</TabsTrigger>
+              <TabsTrigger value="drafts" className="px-2">
+                Draft
+                {drafts.length > 0 && (
+                  <span className="ml-1.5 bg-blue-600 text-white text-[10px] sm:text-xs rounded-full px-1.5 py-0.2">
+                    {drafts.length}
+                  </span>
+                )}
+              </TabsTrigger>
+              <TabsTrigger value="history" className="px-2">Inspeksiku</TabsTrigger>
+            </TabsList>
+          </div>
 
           <TabsContent value="form" className="mt-8">
             {editingInspectionId && (
-              <div className="mb-4 p-4 rounded-lg bg-amber-500/10 border border-amber-500/30 flex items-center justify-between">
+              <div
+                className={`mb-4 p-4 rounded-lg border flex items-center justify-between gap-3 ${
+                  editingInspectionStatus === "draft"
+                    ? "bg-blue-500/10 border-blue-500/30"
+                    : "bg-amber-500/10 border-amber-500/30"
+                }`}
+              >
                 <div className="flex items-center gap-3">
-                  <AlertCircle className="h-5 w-5 text-amber-600 shrink-0" />
+                  {editingInspectionStatus === "draft" ? (
+                    <BookmarkCheck className="h-5 w-5 text-blue-600 shrink-0" />
+                  ) : (
+                    <AlertCircle className="h-5 w-5 text-amber-600 shrink-0" />
+                  )}
                   <div>
-                    <h4 className="font-semibold text-sm text-amber-900 dark:text-amber-200">
-                      Modus Edit & Kirim Ulang Inspeksi #{editingInspectionId}
+                    <h4
+                      className={`font-semibold text-sm ${
+                        editingInspectionStatus === "draft"
+                          ? "text-blue-900 dark:text-blue-200"
+                          : "text-amber-900 dark:text-amber-200"
+                      }`}
+                    >
+                      {editingInspectionStatus === "draft"
+                        ? `Melanjutkan Draft Inspeksi #${editingInspectionId}`
+                        : `Modus Edit & Kirim Ulang Inspeksi #${editingInspectionId}`}
                     </h4>
-                    <p className="text-xs text-amber-700 dark:text-amber-300">
-                      Perbaiki data atau foto sesuai masukan Admin, lalu tekan simpan untuk mengirim ulang ke Admin untuk re-verifikasi.
+                    <p
+                      className={`text-xs ${
+                        editingInspectionStatus === "draft"
+                          ? "text-blue-700 dark:text-blue-300"
+                          : "text-amber-700 dark:text-amber-300"
+                      }`}
+                    >
+                      {editingInspectionStatus === "draft"
+                        ? "Lengkapi nomor kontainer (jika belum ada), foto, dan koordinat GPS lalu kirim ke Admin."
+                        : "Perbaiki data atau foto sesuai masukan Admin, lalu tekan simpan untuk mengirim ulang ke Admin untuk re-verifikasi."}
                     </p>
                   </div>
                 </div>
                 <Button
                   variant="ghost"
                   size="sm"
-                  className="text-xs text-amber-800 dark:text-amber-300 hover:bg-amber-500/20"
+                  className={`text-xs shrink-0 ${
+                    editingInspectionStatus === "draft"
+                      ? "text-blue-800 dark:text-blue-300 hover:bg-blue-500/20"
+                      : "text-amber-800 dark:text-amber-300 hover:bg-amber-500/20"
+                  }`}
                   onClick={() => {
                     setEditingInspectionId(null)
+                    setEditingInspectionStatus(null)
                     setInitialFormData(undefined)
                   }}
                 >
-                  Batal Edit
+                  Batal
                 </Button>
               </div>
             )}
             <InspectionForm
               onSave={handleSaveInspection}
+              onSaveDraft={handleSaveDraftInspection}
               onSelect={handleSelectInspection}
               initialData={initialFormData}
             />
@@ -627,7 +827,131 @@ export function VerificatorDashboard({ user }: { user: User }) {
           </TabsContent>
 
           <TabsContent value="bulk" className="mt-8">
-            <BulkInspectionForm onSave={handleSaveBulkInspection} />
+            <BulkInspectionForm onSave={handleSaveBulkInspection} onSaveDraft={handleSaveBulkDraft} />
+          </TabsContent>
+
+          <TabsContent value="drafts" className="mt-8">
+            <Card>
+              <CardHeader>
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div>
+                    <CardTitle className="flex items-center gap-2">
+                      <BookmarkCheck className="h-5 w-5 text-blue-600" />
+                      Draft Inspeksi Saya
+                    </CardTitle>
+                    <CardDescription>
+                      Daftar rencana inspeksi yang Anda simpan sebelum ke lapangan ({drafts.length} draft)
+                    </CardDescription>
+                  </div>
+                  <Button
+                    size="sm"
+                    onClick={() => {
+                      setEditingInspectionId(null)
+                      setEditingInspectionStatus(null)
+                      setInitialFormData(undefined)
+                      setActiveTab("form")
+                    }}
+                    className="gap-1.5 self-start sm:self-auto"
+                  >
+                    <Plus className="h-4 w-4" />
+                    Buat Draft Baru
+                  </Button>
+                </div>
+              </CardHeader>
+              <CardContent className="space-y-4">
+                {drafts.length > 0 && (
+                  <div className="relative">
+                    <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
+                    <Input
+                      placeholder="Cari shipper, nomor kontainer, komoditi, atau lokasi..."
+                      value={draftSearch}
+                      onChange={(e) => setDraftSearch(e.target.value)}
+                      className="pl-9"
+                    />
+                  </div>
+                )}
+
+                {filteredDrafts.length === 0 ? (
+                  <div className="text-center py-10 space-y-2">
+                    <BookmarkCheck className="h-10 w-10 text-muted-foreground/50 mx-auto" />
+                    <p className="text-sm font-medium text-foreground">
+                      {drafts.length === 0 ? "Belum ada draft inspeksi" : "Tidak ada draft yang cocok"}
+                    </p>
+                    <p className="text-xs text-muted-foreground max-w-md mx-auto">
+                      Siapkan data inspeksi terlebih dahulu lewat tab Inspeksi Baru atau Massal lalu tekan Simpan ke Draft agar lebih cepat di lapangan.
+                    </p>
+                  </div>
+                ) : (
+                  <div className="space-y-3">
+                    {filteredDrafts.map((draft) => (
+                      <Card key={draft.id} className="border-blue-200 dark:border-blue-900/60 bg-blue-50/20 dark:bg-blue-950/10">
+                        <CardContent className="p-3 sm:p-4">
+                          <div className="flex flex-col sm:flex-row items-stretch sm:items-start justify-between gap-3">
+                            <div className="flex-1 min-w-0">
+                              <div className="flex items-center gap-2 mb-1 flex-wrap">
+                                <h3 className="font-semibold text-base sm:text-lg">{draft.shipperName}</h3>
+                                <Badge variant="secondary" className="bg-blue-100 text-blue-800 dark:bg-blue-900/60 dark:text-blue-200">
+                                  <BookmarkCheck className="h-3 w-3 mr-1" />
+                                  Draft
+                                </Badge>
+                                {getStageBadge(draft.verificationStage)}
+                              </div>
+                              <p className="text-xs sm:text-sm text-muted-foreground">
+                                No. <span className="font-medium text-foreground">{draft.containerNumber || "Belum diisi"}</span> · {draft.commodityType}
+                                {draft.inspectionLocationName
+                                  ? ` · ${draft.inspectionLocationType === "depo" ? "Depo" : "Pabrik"} (${draft.inspectionLocationName})`
+                                  : ""}
+                                {" · "}Dibuat {new Date(draft.createdAt).toLocaleString("id-ID")}
+                              </p>
+                              {draft.notes && (
+                                <p className="text-xs bg-muted/70 p-2 rounded mt-2 text-muted-foreground">
+                                  Catatan: {draft.notes}
+                                </p>
+                              )}
+                            </div>
+
+                            <div className="flex items-center gap-2 pt-2 sm:pt-0 border-t sm:border-t-0 border-border justify-end w-full sm:w-auto">
+                              <Button
+                                size="sm"
+                                disabled={loadingEditId !== null}
+                                onClick={() => openInspectionInForm(draft)}
+                                className="gap-1.5 text-xs sm:text-sm flex-1 sm:flex-initial"
+                              >
+                                {loadingEditId === draft.id ? (
+                                  <>
+                                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                                    Memuat...
+                                  </>
+                                ) : (
+                                  <>
+                                    <Play className="h-3.5 w-3.5" />
+                                    Lanjutkan Verifikasi
+                                  </>
+                                )}
+                              </Button>
+                              <Button
+                                variant="destructive"
+                                size="sm"
+                                disabled={deletingDraftId === draft.id}
+                                onClick={() => handleDeleteDraft(draft.id)}
+                                title="Hapus draft ini"
+                                className="text-xs sm:text-sm"
+                              >
+                                {deletingDraftId === draft.id ? (
+                                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                                ) : (
+                                  <Trash2 className="h-3.5 w-3.5" />
+                                )}
+                              </Button>
+                            </div>
+                          </div>
+                        </CardContent>
+                      </Card>
+                    ))}
+                  </div>
+                )}
+              </CardContent>
+            </Card>
           </TabsContent>
 
           <TabsContent value="history" className="mt-8">

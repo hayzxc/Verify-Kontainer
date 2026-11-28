@@ -46,9 +46,11 @@ export async function GET(req: Request) {
             ]
         }
 
-        // Status filter
+        // Status filter: exclude unsubmitted drafts from normal inspection queries unless explicitly requested
         if (status) {
             where.status = status
+        } else {
+            where.status = { not: "draft" }
         }
 
         // Commodity type filter
@@ -56,8 +58,10 @@ export async function GET(req: Request) {
             where.commodityType = commodityType
         }
 
-        // Created by filter (verificator name)
-        if (createdBy) {
+        // Per-account isolation for non-admin users; admins can filter by createdBy
+        if (session.role !== "admin") {
+            where.createdBy = session.name
+        } else if (createdBy) {
             where.createdBy = createdBy
         }
 
@@ -141,6 +145,7 @@ export async function POST(req: Request) {
             shipperName,
             commodityType,
             containerNumber,
+            status,
             inspectionLocationType,
             inspectionLocationName,
             verificationStage,
@@ -155,20 +160,27 @@ export async function POST(req: Request) {
 
         const isPrivileged = session.role === "verificator" || session.role === "admin"
         const customDate = isPrivileged && createdAt ? new Date(createdAt) : undefined
+        const inspectorName = session.role === "admin" && createdBy ? createdBy : session.name || createdBy || "Unknown User"
+        const targetStatus =
+            status === "draft"
+                ? "draft"
+                : status === "approved" && session.role === "admin"
+                  ? "approved"
+                  : "pending"
 
         const inspection = await db.inspection.create({
             data: {
                 shipperName,
                 commodityType,
-                containerNumber,
+                containerNumber: containerNumber.trim(),
                 inspectionLocationType,
                 inspectionLocationName,
                 verificationStage: verificationStage || "awal",
                 notes,
                 stackingDescription,
                 moistureDescription: slicingDescription, // mapped: frontend uses slicingDescription, DB column is moistureDescription
-                status: "pending",
-                createdBy: createdBy || "Unknown User",
+                status: targetStatus,
+                createdBy: inspectorName,
                 createdAt: customDate, // if undefined, uses default(now())
                 location: location || {},
                 photos: {
@@ -177,13 +189,15 @@ export async function POST(req: Request) {
             },
         })
 
-        // Notify all admins about new inspection in background (non-blocking for fast submission response)
-        void notifyAdmins(
-            "inspection_submitted",
-            "Inspeksi Baru",
-            `Inspeksi baru dari ${createdBy || "Unknown User"} untuk ${shipperName}`,
-            inspection.id
-        )
+        // Notify admins only when formally submitted (skip for pre-inspection drafts)
+        if (targetStatus === "pending") {
+            void notifyAdmins(
+                "inspection_submitted",
+                "Inspeksi Baru",
+                `Inspeksi baru dari ${inspectorName} untuk ${shipperName}`,
+                inspection.id
+            )
+        }
 
         return apiSuccess(inspection, undefined, 201)
     } catch (error) {
