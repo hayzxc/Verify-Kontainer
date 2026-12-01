@@ -17,7 +17,7 @@ interface CameraOverlayProps {
 }
 
 const ICON_BUTTON_CLASS =
-  "flex items-center justify-center min-w-12 min-h-12 size-12 rounded-full bg-black/40 text-white backdrop-blur-md active:bg-black/60 touch-manipulation focus-visible:outline-hidden cursor-pointer"
+  "flex items-center justify-center min-w-12 min-h-12 size-12 rounded-full bg-black/60 text-white active:bg-black/80 touch-manipulation focus-visible:outline-hidden cursor-pointer"
 
 function CloseIcon(): React.ReactElement {
   return (
@@ -246,7 +246,7 @@ function CameraOverlay({ onClose, onCapture }: CameraOverlayProps): React.ReactE
       </div>
 
       {errorMessage !== null && (
-        <div className="absolute inset-x-6 top-1/2 -translate-y-1/2 z-20 flex flex-col items-center justify-center rounded-2xl bg-zinc-900/95 p-6 text-center text-white shadow-2xl backdrop-blur-md border border-zinc-800 max-w-md mx-auto">
+        <div className="absolute inset-x-6 top-1/2 -translate-y-1/2 z-20 flex flex-col items-center justify-center rounded-2xl bg-zinc-900/95 p-6 text-center text-white shadow-2xl border border-zinc-800 max-w-md mx-auto">
           <p className="text-sm font-medium leading-relaxed">{errorMessage}</p>
         </div>
       )}

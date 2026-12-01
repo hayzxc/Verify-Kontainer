@@ -36,6 +36,9 @@ export const metadata: Metadata = {
     apple: "/apple-icon.png?v=2",
     shortcut: "/favicon.ico?v=2",
   },
+  other: {
+    google: "notranslate",
+  },
 }
 
 export const viewport = {
@@ -50,7 +53,7 @@ export default function RootLayout({
   children: React.ReactNode
 }>) {
   return (
-    <html lang="en" suppressHydrationWarning>
+    <html lang="id" translate="no" className="notranslate" suppressHydrationWarning>
       <body className={`font-sans antialiased`}>
         <ThemeProvider attribute="class" defaultTheme="system" enableSystem disableTransitionOnChange>
           <AuthProvider>

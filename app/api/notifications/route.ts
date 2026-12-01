@@ -12,7 +12,16 @@ export async function GET() {
 
         const userId = session.id as string
 
-        const [notifications, unreadCount] = await db.$transaction([
+        const thirtyDaysAgo = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000)
+
+        const [, notifications, unreadCount] = await db.$transaction([
+            db.notification.deleteMany({
+                where: {
+                    userId,
+                    read: true,
+                    createdAt: { lt: thirtyDaysAgo },
+                },
+            }),
             db.notification.findMany({
                 where: { userId },
                 orderBy: { createdAt: "desc" },
@@ -31,18 +40,6 @@ export async function GET() {
                 where: { userId, read: false },
             }),
         ])
-
-        // Non-blocking background auto-cleanup of read notifications older than 30 days
-        const thirtyDaysAgo = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000)
-        db.notification
-            .deleteMany({
-                where: {
-                    userId,
-                    read: true,
-                    createdAt: { lt: thirtyDaysAgo },
-                },
-            })
-            .catch((err) => console.error("[NOTIFICATIONS_CLEANUP]", err))
 
         return NextResponse.json({
             notifications,

@@ -407,7 +407,7 @@ export function PhotoUpload({
     >
       {/* Drag & Drop Visual Indicator */}
       {isDragging && (
-        <div className="absolute inset-0 z-30 bg-background/95 backdrop-blur-xs rounded-xl flex flex-col items-center justify-center p-4 border-2 border-dashed border-primary text-primary animate-in fade-in-0 duration-150">
+        <div className="absolute inset-0 z-30 bg-background/95 rounded-xl flex flex-col items-center justify-center p-4 border-2 border-dashed border-primary text-primary animate-in fade-in-0 duration-150">
           <UploadCloud className="w-10 h-10 mb-2 animate-bounce" />
           <p className="text-sm font-semibold">Lepaskan file foto di sini</p>
           <p className="text-xs text-muted-foreground mt-0.5">
@@ -460,12 +460,12 @@ export function PhotoUpload({
               {/* Cloud status badge */}
               <div className="absolute top-1 left-1">
                 {entry.isUploading ? (
-                  <span className="text-[9px] text-blue-700 bg-blue-50/90 border border-blue-200 rounded px-1 py-0.5 flex items-center gap-0.5 font-mono backdrop-blur-xs">
+                  <span className="text-[9px] text-blue-700 bg-blue-50/95 border border-blue-200 rounded px-1 py-0.5 flex items-center gap-0.5 font-mono">
                     <Loader2 className="w-2.5 h-2.5 animate-spin" />
                     Unggah…
                   </span>
                 ) : entry.isCloud ? (
-                  <span className="text-[9px] text-blue-600 dark:text-blue-400 bg-blue-50/90 dark:bg-blue-950/60 border border-blue-200 dark:border-blue-800 rounded px-1 py-0.5 flex items-center gap-0.5 font-mono backdrop-blur-xs">
+                  <span className="text-[9px] text-blue-600 dark:text-blue-400 bg-blue-50/95 dark:bg-blue-950/90 border border-blue-200 dark:border-blue-800 rounded px-1 py-0.5 flex items-center gap-0.5 font-mono">
                     <CloudUpload className="w-2.5 h-2.5" />
                     Cloud
                   </span>
@@ -473,7 +473,7 @@ export function PhotoUpload({
                   <button
                     type="button"
                     onClick={() => retryUpload(entry.id)}
-                    className="text-[9px] text-orange-700 bg-orange-50/90 border border-orange-200 rounded px-1 py-0.5 flex items-center gap-0.5 font-mono backdrop-blur-xs cursor-pointer hover:bg-orange-100"
+                    className="text-[9px] text-orange-700 bg-orange-50/95 border border-orange-200 rounded px-1 py-0.5 flex items-center gap-0.5 font-mono cursor-pointer hover:bg-orange-100"
                     title="Gagal mengunggah ke cloud, klik untuk coba lagi"
                   >
                     <CloudOff className="w-2.5 h-2.5" />

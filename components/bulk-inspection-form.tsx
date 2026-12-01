@@ -112,18 +112,20 @@ export function BulkInspectionForm({ onSave, onSaveDraft }: BulkInspectionFormPr
     formDataRef.current = formData
     customDateTimeRef.current = customDateTime
 
-    // Auto-save bulk draft on change
+    // Debounce local auto-save to avoid synchronous JSON serialization jank on mobile main thread
     useEffect(() => {
-        if (hasMeaningfulBulkData(formData)) {
+        if (!hasMeaningfulBulkData(formData)) return
+        const timer = setTimeout(() => {
             saveBulkInspectionDraft(draftKey, {
                 formData,
                 customDateTime,
                 updatedAt: new Date().toISOString(),
             })
-        }
+        }, 400)
+        return () => clearTimeout(timer)
     }, [formData, customDateTime, draftKey])
 
-    // Synchronously save before browser unload / tab switch
+    // Synchronously save before browser unload, pagehide, or tab backgrounding
     useEffect(() => {
         const handleSave = () => {
             if (hasMeaningfulBulkData(formDataRef.current)) {
@@ -134,11 +136,18 @@ export function BulkInspectionForm({ onSave, onSaveDraft }: BulkInspectionFormPr
                 })
             }
         }
+        const handleVisibilityChange = () => {
+            if (document.visibilityState === "hidden") {
+                handleSave()
+            }
+        }
         window.addEventListener("pagehide", handleSave)
         window.addEventListener("beforeunload", handleSave)
+        document.addEventListener("visibilitychange", handleVisibilityChange)
         return () => {
             window.removeEventListener("pagehide", handleSave)
             window.removeEventListener("beforeunload", handleSave)
+            document.removeEventListener("visibilitychange", handleVisibilityChange)
         }
     }, [draftKey])
 

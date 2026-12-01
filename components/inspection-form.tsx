@@ -137,18 +137,20 @@ export function InspectionForm({ onSave, onSaveDraft, onSelect, initialData }: I
     }
   }, [initialData])
 
-  // Auto-save draft on every change
+  // Debounce local auto-save to avoid synchronous JSON serialization jank on mobile main thread
   useEffect(() => {
-    if (!initialData && hasMeaningfulInspectionData(formData)) {
+    if (initialData || !hasMeaningfulInspectionData(formData)) return
+    const timer = setTimeout(() => {
       saveInspectionDraft(draftKey, {
         formData,
         customDateTime,
         updatedAt: new Date().toISOString(),
       })
-    }
+    }, 400)
+    return () => clearTimeout(timer)
   }, [formData, customDateTime, draftKey, initialData])
 
-  // Synchronously save before browser unload or tab switch
+  // Synchronously save before browser unload, pagehide, or tab backgrounding
   useEffect(() => {
     if (initialData) return
     const handleSave = () => {
@@ -160,11 +162,18 @@ export function InspectionForm({ onSave, onSaveDraft, onSelect, initialData }: I
         })
       }
     }
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === "hidden") {
+        handleSave()
+      }
+    }
     window.addEventListener("pagehide", handleSave)
     window.addEventListener("beforeunload", handleSave)
+    document.addEventListener("visibilitychange", handleVisibilityChange)
     return () => {
       window.removeEventListener("pagehide", handleSave)
       window.removeEventListener("beforeunload", handleSave)
+      document.removeEventListener("visibilitychange", handleVisibilityChange)
     }
   }, [draftKey, initialData])
 
