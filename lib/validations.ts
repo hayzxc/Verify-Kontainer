@@ -15,6 +15,34 @@ export const UpdateUserRoleSchema = z.object({
     }),
 });
 
+export const MANDATORY_SINGLE_PHOTO_KEYS = ["containerNumber", "commodity", "shipper"] as const;
+export const MANDATORY_BULK_PHOTO_KEYS = ["commodity", "shipper"] as const;
+
+export const PHOTO_FIELD_LABELS: Record<string, string> = {
+    containerNumber: "Foto Container",
+    commodity: "Foto Komoditi",
+    shipper: "Foto Packing",
+    ispm: "Foto Stempel ISPM",
+    stacking: "Foto Stacking",
+    slicing: "Foto Perforasi",
+    additionalPhotos: "Foto Tambahan",
+};
+
+export function hasPhotoValue(val: unknown): boolean {
+    if (typeof val === "string") return val.trim().length > 0;
+    if (Array.isArray(val)) return val.some((item) => typeof item === "string" && item.trim().length > 0);
+    return false;
+}
+
+export function getMissingPhotoLabels(
+    photos: Record<string, unknown> | undefined | null,
+    requiredKeys: readonly string[]
+): string[] {
+    return requiredKeys
+        .filter((key) => !hasPhotoValue(photos?.[key]))
+        .map((key) => PHOTO_FIELD_LABELS[key] || key);
+}
+
 export const PhotoValueSchema = z.union([
     z.string(),
     z.array(z.string()),
@@ -43,6 +71,16 @@ export const InspectionSchema = z.object({
             path: ["containerNumber"],
             message: "Container number is required",
         });
+    }
+    if (data.status !== "draft") {
+        const missing = getMissingPhotoLabels(data.photos, MANDATORY_SINGLE_PHOTO_KEYS);
+        if (missing.length > 0) {
+            ctx.addIssue({
+                code: z.ZodIssueCode.custom,
+                path: ["photos"],
+                message: `Foto wajib diisi: ${missing.join(", ")}`,
+            });
+        }
     }
 });
 

@@ -16,9 +16,8 @@ import { InspectionFilters, type FilterState } from "@/components/inspection-fil
 import { useAuth } from "@/lib/auth-context"
 import { useRouter } from "next/navigation"
 import { InspectionForm } from "@/components/inspection-form"
-import { BulkInspectionForm } from "@/components/bulk-inspection-form"
 import { VerificationDocument } from "@/components/verification-document"
-import { normalizePhotos, type BulkInspectionData, type Inspection, type InspectionData, type InspectionPhotos, type LocationData } from "@/types/inspection"
+import { normalizePhotos, type Inspection, type InspectionData, type InspectionPhotos, type LocationData } from "@/types/inspection"
 
 const MAX_SELECTION = 4
 
@@ -41,6 +40,13 @@ function normalizeLocation(location?: LocationData | null): LocationData | null 
   return location
 }
 
+function formatSaveErrorMessage(error: unknown, fallback: string): string {
+  if (error instanceof TypeError || (error instanceof Error && /failed to fetch|networkerror/i.test(error.message))) {
+    return "Gagal terhubung ke server (koneksi terputus atau server belum aktif). Pastikan koneksi/server aktif lalu coba lagi."
+  }
+  return error instanceof Error ? error.message : fallback
+}
+
 export function VerificatorDashboard({ user }: { user: User }) {
   const [inspections, setInspections] = useState<Inspection[]>(() => {
     if (typeof window !== "undefined") {
@@ -61,7 +67,7 @@ export function VerificatorDashboard({ user }: { user: User }) {
   const [activeTab, setActiveTabState] = useState(() => {
     if (typeof window !== "undefined") {
       const saved = localStorage.getItem("verificator_active_tab")
-      if (saved && ["form", "bulk", "drafts", "history"].includes(saved)) {
+      if (saved && ["form", "drafts", "history"].includes(saved)) {
         return saved
       }
     }
@@ -248,7 +254,7 @@ export function VerificatorDashboard({ user }: { user: User }) {
       }
     } catch (error: unknown) {
       console.error("Error saving inspection:", error)
-      alert(error instanceof Error ? error.message : "Gagal menyimpan data. Silakan coba lagi.")
+      alert(formatSaveErrorMessage(error, "Gagal menyimpan data. Silakan coba lagi."))
       throw error
     }
   }
@@ -302,66 +308,7 @@ export function VerificatorDashboard({ user }: { user: User }) {
       }
     } catch (error: unknown) {
       console.error("Error saving draft inspection:", error)
-      alert(error instanceof Error ? error.message : "Gagal menyimpan draft. Silakan coba lagi.")
-      throw error
-    }
-  }
-
-  const submitBulk = async (bulkData: BulkInspectionData, status: "pending" | "draft") => {
-    const headers: Record<string, string> = { "Content-Type": "application/json", ...getAuthHeaders() }
-    const res = await fetch("/api/inspections/bulk", {
-      method: "POST",
-      credentials: "include",
-      headers,
-      body: JSON.stringify({
-        ...bulkData,
-        status,
-        createdBy: user.name,
-      }),
-    })
-
-    if (!res.ok) {
-      const errData = await res.json().catch(() => null)
-      const errorMsg = errData?.error?.message || errData?.message || `Gagal menyimpan data (Status ${res.status}). Silakan coba lagi.`
-      throw new Error(errorMsg)
-    }
-
-    const resJson = await res.json()
-    const createdList: Inspection[] = resJson?.data?.inspections || []
-    const count: number = resJson?.data?.count || createdList.length
-    const createdIds = new Set(createdList.map((i) => i.id))
-
-    if (status === "draft") {
-      if (createdList.length > 0) {
-        setDrafts((prev) => [...createdList, ...prev.filter((d) => !createdIds.has(d.id))])
-      }
-      alert(`${count} draft inspeksi berhasil disimpan ke server!`)
-      setActiveTab("drafts")
-    } else {
-      if (createdList.length > 0) {
-        setInspections((prev) => [...createdList, ...prev.filter((i) => !createdIds.has(i.id))])
-      }
-      alert(`${count} inspeksi massal berhasil dikirim ke Admin untuk verifikasi!`)
-      setActiveTab("history")
-    }
-  }
-
-  const handleSaveBulkInspection = async (bulkData: BulkInspectionData) => {
-    try {
-      await submitBulk(bulkData, "pending")
-    } catch (error: unknown) {
-      console.error("Error saving bulk inspection:", error)
-      alert(error instanceof Error ? error.message : "Gagal menyimpan inspeksi massal. Silakan coba lagi.")
-      throw error
-    }
-  }
-
-  const handleSaveBulkDraft = async (bulkData: BulkInspectionData) => {
-    try {
-      await submitBulk(bulkData, "draft")
-    } catch (error: unknown) {
-      console.error("Error saving bulk draft:", error)
-      alert(error instanceof Error ? error.message : "Gagal menyimpan draft massal. Silakan coba lagi.")
+      alert(formatSaveErrorMessage(error, "Gagal menyimpan draft. Silakan coba lagi."))
       throw error
     }
   }
@@ -724,21 +671,18 @@ export function VerificatorDashboard({ user }: { user: User }) {
         </div>
 
         <Tabs value={activeTab} onValueChange={setActiveTab} className="w-full">
-          <div className="overflow-x-auto w-full no-scrollbar pb-1">
-            <TabsList className="grid w-full min-w-[380px] grid-cols-4 text-xs sm:text-sm">
-              <TabsTrigger value="form" className="px-2">Inspeksi Baru</TabsTrigger>
-              <TabsTrigger value="bulk" className="px-2">Massal</TabsTrigger>
-              <TabsTrigger value="drafts" className="px-2">
-                Draft
-                {drafts.length > 0 && (
-                  <span className="ml-1.5 bg-blue-600 text-white text-[10px] sm:text-xs rounded-full px-1.5 py-0.2">
-                    {drafts.length}
-                  </span>
-                )}
-              </TabsTrigger>
-              <TabsTrigger value="history" className="px-2">Inspeksiku</TabsTrigger>
-            </TabsList>
-          </div>
+          <TabsList className="grid w-full grid-cols-3 text-xs sm:text-sm">
+            <TabsTrigger value="form" className="px-2">Inspeksi Baru</TabsTrigger>
+            <TabsTrigger value="drafts" className="px-2">
+              Draft
+              {drafts.length > 0 && (
+                <span className="ml-1.5 bg-blue-600 text-white text-[10px] sm:text-xs rounded-full px-1.5 py-0.2">
+                  {drafts.length}
+                </span>
+              )}
+            </TabsTrigger>
+            <TabsTrigger value="history" className="px-2">Inspeksiku</TabsTrigger>
+          </TabsList>
 
           <TabsContent value="form" className="mt-8">
             {editingInspectionId && (
@@ -826,10 +770,6 @@ export function VerificatorDashboard({ user }: { user: User }) {
             )}
           </TabsContent>
 
-          <TabsContent value="bulk" className="mt-8">
-            <BulkInspectionForm onSave={handleSaveBulkInspection} onSaveDraft={handleSaveBulkDraft} />
-          </TabsContent>
-
           <TabsContent value="drafts" className="mt-8">
             <Card>
               <CardHeader>
@@ -878,7 +818,7 @@ export function VerificatorDashboard({ user }: { user: User }) {
                       {drafts.length === 0 ? "Belum ada draft inspeksi" : "Tidak ada draft yang cocok"}
                     </p>
                     <p className="text-xs text-muted-foreground max-w-md mx-auto">
-                      Siapkan data inspeksi terlebih dahulu lewat tab Inspeksi Baru atau Massal lalu tekan Simpan ke Draft agar lebih cepat di lapangan.
+                      Siapkan data inspeksi terlebih dahulu lewat tab Inspeksi Baru lalu tekan Simpan ke Draft agar lebih cepat di lapangan.
                     </p>
                   </div>
                 ) : (

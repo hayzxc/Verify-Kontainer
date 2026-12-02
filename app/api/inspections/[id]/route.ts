@@ -4,7 +4,12 @@ import { db } from "@/lib/db"
 import { verifySession } from "@/lib/auth"
 import { notifyUser, notifyAdmins, getUserIdByName } from "@/lib/notification-helpers"
 import { apiError } from "@/lib/api-response"
-import { AdminReviewPatchSchema, InspectionResubmitSchema } from "@/lib/validations"
+import {
+    AdminReviewPatchSchema,
+    InspectionResubmitSchema,
+    MANDATORY_SINGLE_PHOTO_KEYS,
+    getMissingPhotoLabels,
+} from "@/lib/validations"
 
 function parseInspectionId(idString: string): number | null {
     const id = Number(idString)
@@ -62,7 +67,7 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
 
         const currentInspection = await db.inspection.findUnique({
             where: { id },
-            select: { status: true, createdBy: true, shipperName: true, containerNumber: true }
+            select: { status: true, createdBy: true, shipperName: true, containerNumber: true, photos: true }
         })
 
         if (!currentInspection) {
@@ -96,6 +101,14 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
                 data.containerNumber !== undefined ? data.containerNumber : currentInspection.containerNumber ?? ""
             if (targetStatus === "pending" && !effectiveContainerNumber.trim()) {
                 return apiError("Nomor kontainer wajib diisi sebelum mengirim inspeksi", 400)
+            }
+
+            if (targetStatus === "pending") {
+                const effectivePhotos = (data.photos ?? currentInspection.photos) as Record<string, unknown> | null
+                const missingPhotos = getMissingPhotoLabels(effectivePhotos, MANDATORY_SINGLE_PHOTO_KEYS)
+                if (missingPhotos.length > 0) {
+                    return apiError(`Foto wajib diisi sebelum mengirim inspeksi: ${missingPhotos.join(", ")}`, 400)
+                }
             }
 
             const updatePayload: Prisma.InspectionUpdateInput = {

@@ -25,6 +25,8 @@ interface PhotoUploadProps {
   allowGallery?: boolean
   /** Callback to notify parent about upload in-progress state */
   onUploadingChange?: (photoType: string, isUploading: boolean) => void
+  /** Whether at least one photo in this category is required before submission */
+  required?: boolean
 }
 
 interface PhotoEntry {
@@ -61,6 +63,7 @@ export function PhotoUpload({
   maxPhotos = 5,
   allowGallery,
   onUploadingChange,
+  required = false,
 }: PhotoUploadProps) {
   const { user } = useAuth()
   const isPrivileged = user?.role === "verificator" || user?.role === "admin"
@@ -418,8 +421,16 @@ export function PhotoUpload({
 
       {/* Header */}
       <div className="flex items-center justify-between mb-2 sm:mb-3 gap-2">
-        <label className="block text-xs sm:text-sm font-medium truncate">{label}</label>
+        <label className="block text-xs sm:text-sm font-medium truncate">
+          {label}
+          {required && <span className="text-destructive ml-0.5">*</span>}
+        </label>
         <div className="flex items-center gap-1.5 shrink-0">
+          {required && entries.length === 0 && (
+            <span className="text-[10px] text-rose-700 dark:text-rose-300 bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 rounded px-1.5 py-0.5 font-medium">
+              Wajib
+            </span>
+          )}
           {entries.length > 0 && (
             <span className="text-[10px] text-muted-foreground bg-muted rounded px-1.5 py-0.5 font-mono">
               {entries.length}/{maxPhotos}

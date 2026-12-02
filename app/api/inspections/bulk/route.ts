@@ -4,6 +4,7 @@ import { verifySession } from "@/lib/auth"
 import { notifyAdmins } from "@/lib/notification-helpers"
 import { apiError, apiSuccess } from "@/lib/api-response"
 import { checkRateLimit, RATE_LIMITS } from "@/lib/rate-limit"
+import { getMissingPhotoLabels, MANDATORY_BULK_PHOTO_KEYS } from "@/lib/validations"
 import { z } from "zod"
 
 const BulkInspectionSchema = z.object({
@@ -21,6 +22,17 @@ const BulkInspectionSchema = z.object({
     verificationStage: z.string().optional(),
     location: z.any().optional(),
     photos: z.record(z.string(), z.any()).optional(),
+}).superRefine((data, ctx) => {
+    if (data.status !== "draft") {
+        const missing = getMissingPhotoLabels(data.photos, MANDATORY_BULK_PHOTO_KEYS)
+        if (missing.length > 0) {
+            ctx.addIssue({
+                code: z.ZodIssueCode.custom,
+                path: ["photos"],
+                message: `Foto wajib diisi: ${missing.join(", ")}`,
+            })
+        }
+    }
 })
 
 export async function POST(req: Request) {

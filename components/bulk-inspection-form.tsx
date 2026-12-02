@@ -12,6 +12,7 @@ import { LocationTracker } from "./location-tracker"
 import { useAuth } from "@/lib/auth-context"
 import { MapPin, Camera, TreePine, Upload, ImagePlus, Calendar, RotateCcw, Trash2, BookmarkPlus } from "lucide-react"
 import type { BulkInspectionData, LocationData, PhotoValue } from "@/types/inspection"
+import { MANDATORY_BULK_PHOTO_KEYS, getMissingPhotoLabels } from "@/lib/validations"
 import {
     getBulkInspectionDraftKey,
     saveBulkInspectionDraft,
@@ -192,7 +193,7 @@ export function BulkInspectionForm({ onSave, onSaveDraft }: BulkInspectionFormPr
         setFormData(prev => ({ ...prev, containerNumbersText: text }))
     }
 
-    const buildValidatedBulkData = (): BulkInspectionData | null => {
+    const buildValidatedBulkData = (requireMandatoryPhotos: boolean): BulkInspectionData | null => {
         if (!formData.shipperName?.trim()) {
             alert("Nama Pengirim (Shipper) wajib diisi.")
             return null
@@ -230,6 +231,14 @@ export function BulkInspectionForm({ onSave, onSaveDraft }: BulkInspectionFormPr
             return null
         }
 
+        if (requireMandatoryPhotos) {
+            const missingPhotos = getMissingPhotoLabels(formData.photos, MANDATORY_BULK_PHOTO_KEYS)
+            if (missingPhotos.length > 0) {
+                alert(`Foto berikut wajib diisi sebelum mengirim inspeksi: ${missingPhotos.join(", ")}`)
+                return null
+            }
+        }
+
         const targetDate = isVerificatorOrAdmin && customDateTime ? new Date(customDateTime) : new Date()
 
         return {
@@ -258,7 +267,7 @@ export function BulkInspectionForm({ onSave, onSaveDraft }: BulkInspectionFormPr
 
     const handleSubmit = async (e: FormEvent) => {
         e.preventDefault()
-        const bulkData = buildValidatedBulkData()
+        const bulkData = buildValidatedBulkData(true)
         if (!bulkData) return
 
         setSubmitAction("submit")
@@ -275,7 +284,7 @@ export function BulkInspectionForm({ onSave, onSaveDraft }: BulkInspectionFormPr
 
     const handleSaveDraftClick = async () => {
         if (!onSaveDraft) return
-        const bulkData = buildValidatedBulkData()
+        const bulkData = buildValidatedBulkData(false)
         if (!bulkData) return
 
         setSubmitAction("draft")
@@ -538,6 +547,7 @@ export function BulkInspectionForm({ onSave, onSaveDraft }: BulkInspectionFormPr
                                     photo={formData.photos.commodity || null}
                                     onCapture={handlePhotoCapture}
                                     onUploadingChange={handleUploadingChange}
+                                    required
                                 />
                                 <PhotoUpload
                                     label="Foto Packing"
@@ -545,6 +555,7 @@ export function BulkInspectionForm({ onSave, onSaveDraft }: BulkInspectionFormPr
                                     photo={formData.photos.shipper || null}
                                     onCapture={handlePhotoCapture}
                                     onUploadingChange={handleUploadingChange}
+                                    required
                                 />
                                 <PhotoUpload
                                     label="Foto ISPM"

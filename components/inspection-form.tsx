@@ -12,6 +12,7 @@ import { LocationTracker } from "./location-tracker"
 import { useAuth } from "@/lib/auth-context"
 import { MapPin, Camera, TreePine, Plus, ImagePlus, Calendar, RotateCcw, Trash2, BookmarkPlus } from "lucide-react"
 import { normalizePhotos, type InspectionData, type LocationData, type PhotoValue } from "@/types/inspection"
+import { MANDATORY_SINGLE_PHOTO_KEYS, getMissingPhotoLabels } from "@/lib/validations"
 import {
   getInspectionDraftKey,
   saveInspectionDraft,
@@ -294,6 +295,12 @@ export function InspectionForm({ onSave, onSaveDraft, onSelect, initialData }: I
     }
 
     if (!validatePhotosReady()) return
+
+    const missingPhotos = getMissingPhotoLabels(formData.photos, MANDATORY_SINGLE_PHOTO_KEYS)
+    if (missingPhotos.length > 0) {
+      alert(`Foto berikut wajib diisi sebelum mengirim inspeksi: ${missingPhotos.join(", ")}`)
+      return
+    }
 
     setIsSubmitting(true)
 
@@ -583,6 +590,7 @@ export function InspectionForm({ onSave, onSaveDraft, onSelect, initialData }: I
                   photo={formData.photos.containerNumber}
                   onCapture={handlePhotoCapture}
                   onUploadingChange={handleUploadingChange}
+                  required
                 />
                 <PhotoUpload
                   label="Foto Komoditi"
@@ -590,6 +598,7 @@ export function InspectionForm({ onSave, onSaveDraft, onSelect, initialData }: I
                   photo={formData.photos.commodity}
                   onCapture={handlePhotoCapture}
                   onUploadingChange={handleUploadingChange}
+                  required
                 />
                 <PhotoUpload
                   label="Foto Packing"
@@ -597,6 +606,7 @@ export function InspectionForm({ onSave, onSaveDraft, onSelect, initialData }: I
                   photo={formData.photos.shipper}
                   onCapture={handlePhotoCapture}
                   onUploadingChange={handleUploadingChange}
+                  required
                 />
                 <PhotoUpload
                   label="Foto Stempel ISPM"
