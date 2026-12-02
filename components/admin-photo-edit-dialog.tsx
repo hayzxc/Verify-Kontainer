@@ -35,23 +35,23 @@ const CATEGORY_DEFINITIONS: {
   maxPhotos: number
 }[] = [
   {
-    key: "shipper",
-    label: "1. Foto Packing / Segel Shipper",
-    description: "Dokumentasi label shipper, penanda kemasan, dan segel fisik awal kontainer.",
-    isMandatory: true,
-    maxPhotos: 5,
-  },
-  {
     key: "containerNumber",
-    label: "2. Foto Plat Nomor Kontainer",
+    label: "1. Foto Plat Nomor Kontainer",
     description: "Nomor seri kontainer (4 huruf kode + 6 digit seri + 1 check digit) dan plat CSC.",
     isMandatory: true,
     maxPhotos: 5,
   },
   {
     key: "commodity",
-    label: "3. Foto Komoditi / Kargo",
+    label: "2. Foto Komoditi / Kargo",
     description: "Visual fisik kargo atau komoditas di dalam kontainer saat stuffing.",
+    isMandatory: true,
+    maxPhotos: 5,
+  },
+  {
+    key: "shipper",
+    label: "3. Foto Packing / Segel Shipper",
+    description: "Dokumentasi label shipper, penanda kemasan, dan segel fisik awal kontainer.",
     isMandatory: true,
     maxPhotos: 5,
   },

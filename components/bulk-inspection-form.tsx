@@ -531,18 +531,18 @@ export function BulkInspectionForm({ onSave, onSaveDraft }: BulkInspectionFormPr
                                 Foto-foto ini akan diterapkan ke SEMUA kontainer dalam unggahan massal ini.
                             </p>
                             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                                <PhotoUpload
-                                    label="Foto Packing"
-                                    photoType="shipper"
-                                    photo={formData.photos.shipper || null}
-                                    onCapture={handlePhotoCapture}
-                                    onUploadingChange={handleUploadingChange}
-                                />
                                 {/* No Container Number Photo here */}
                                 <PhotoUpload
                                     label="Foto Komoditi"
                                     photoType="commodity"
                                     photo={formData.photos.commodity || null}
+                                    onCapture={handlePhotoCapture}
+                                    onUploadingChange={handleUploadingChange}
+                                />
+                                <PhotoUpload
+                                    label="Foto Packing"
+                                    photoType="shipper"
+                                    photo={formData.photos.shipper || null}
                                     onCapture={handlePhotoCapture}
                                     onUploadingChange={handleUploadingChange}
                                 />

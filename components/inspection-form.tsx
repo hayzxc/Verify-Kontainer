@@ -578,13 +578,6 @@ export function InspectionForm({ onSave, onSaveDraft, onSelect, initialData }: I
               </h3>
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
                 <PhotoUpload
-                  label="Foto Packing"
-                  photoType="shipper"
-                  photo={formData.photos.shipper}
-                  onCapture={handlePhotoCapture}
-                  onUploadingChange={handleUploadingChange}
-                />
-                <PhotoUpload
                   label="Foto Container"
                   photoType="containerNumber"
                   photo={formData.photos.containerNumber}
@@ -595,6 +588,13 @@ export function InspectionForm({ onSave, onSaveDraft, onSelect, initialData }: I
                   label="Foto Komoditi"
                   photoType="commodity"
                   photo={formData.photos.commodity}
+                  onCapture={handlePhotoCapture}
+                  onUploadingChange={handleUploadingChange}
+                />
+                <PhotoUpload
+                  label="Foto Packing"
+                  photoType="shipper"
+                  photo={formData.photos.shipper}
                   onCapture={handlePhotoCapture}
                   onUploadingChange={handleUploadingChange}
                 />
