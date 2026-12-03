@@ -821,9 +821,14 @@ export function AdminDashboard({ user }: { user: User }) {
                                   checked={documentSelection.some((i) => i.id === inspection.id)}
                                   onChange={() => toggleDocumentSelection(inspection)}
                                 />
-                                <h3 className="font-semibold text-base sm:text-lg">{inspection.shipperName}</h3>
-                                {getStatusBadge(inspection.status)}
-                                {getStageBadge(inspection.verificationStage)}
+                                <h3 className="font-semibold text-base sm:text-lg">
+                                  {inspection.shipperName}
+                                  {inspection.containerNumber && ` (${inspection.containerNumber})`}
+                                </h3>
+                                <div className="flex flex-wrap items-center gap-2">
+                                  {getStatusBadge(inspection.status)}
+                                  {getStageBadge(inspection.verificationStage)}
+                                </div>
                               </div>
                               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs sm:text-sm text-muted-foreground mb-2">
                                 <p>
@@ -997,12 +1002,17 @@ export function AdminDashboard({ user }: { user: User }) {
                                     toggleDocumentSelection(inspection)
                                   }}
                                 />
-                                <h3 className="font-semibold text-base sm:text-lg">{inspection.shipperName}</h3>
-                                {getStatusBadge(inspection.status)}
-                                {getStageBadge(inspection.verificationStage)}
+                                <h3 className="font-semibold text-base sm:text-lg">
+                                  {inspection.shipperName}
+                                  {inspection.containerNumber && ` (${inspection.containerNumber})`}
+                                </h3>
+                                <div className="flex flex-wrap items-center gap-2">
+                                  {getStatusBadge(inspection.status)}
+                                  {getStageBadge(inspection.verificationStage)}
+                                </div>
                               </div>
                               <p className="text-xs sm:text-sm text-muted-foreground">
-                                <span className="font-semibold text-foreground">{inspection.verificationStage === "akhir" ? "Verifikasi Akhir" : "Verifikasi Awal"}</span> · No. {inspection.containerNumber || "-"} · {inspection.commodityType}
+                                <span className="font-semibold text-foreground">{inspection.verificationStage === "akhir" ? "Verifikasi Akhir" : "Verifikasi Awal"}</span> · {inspection.commodityType}
                                 {inspection.inspectionLocationName ? ` · ${inspection.inspectionLocationType === "depo" ? "Depo" : "Pabrik"} (${inspection.inspectionLocationName})` : ""} · Oleh: {inspection.createdBy} ·{" "}
                                 {new Date(inspection.createdAt).toLocaleString("id-ID")}
                               </p>

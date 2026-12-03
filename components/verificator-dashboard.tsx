@@ -953,12 +953,17 @@ export function VerificatorDashboard({ user }: { user: User }) {
                                 {/* Content */}
                                 <div className="flex-1 min-w-0">
                                   <div className="flex items-center gap-2 mb-1 flex-wrap">
-                                    <h3 className="font-semibold text-base sm:text-lg">{inspection.shipperName}</h3>
-                                    {getStatusBadge(inspection.status)}
-                                    {getStageBadge(inspection.verificationStage)}
+                                    <h3 className="font-semibold text-base sm:text-lg">
+                                      {inspection.shipperName}
+                                      {inspection.containerNumber && ` (${inspection.containerNumber})`}
+                                    </h3>
+                                    <div className="flex flex-wrap items-center gap-2">
+                                      {getStatusBadge(inspection.status)}
+                                      {getStageBadge(inspection.verificationStage)}
+                                    </div>
                                   </div>
                                   <p className="text-xs sm:text-sm text-muted-foreground">
-                                    <span className="font-semibold text-foreground">{inspection.verificationStage === "akhir" ? "Verifikasi Akhir" : "Verifikasi Awal"}</span> · No. {inspection.containerNumber || "-"} · {inspection.commodityType}
+                                    <span className="font-semibold text-foreground">{inspection.verificationStage === "akhir" ? "Verifikasi Akhir" : "Verifikasi Awal"}</span> · {inspection.commodityType}
                                     {inspection.inspectionLocationName ? ` · ${inspection.inspectionLocationType === "depo" ? "Depo" : "Pabrik"} (${inspection.inspectionLocationName})` : ""} ·{" "}
                                     {new Date(inspection.createdAt).toLocaleString("id-ID")}
                                   </p>
