@@ -271,7 +271,7 @@ export function AdminDashboard({ user }: { user: User }) {
         const resJson = await res.json()
         const savedInspection: Inspection = resJson.data || resJson
         setInspections((prev) => [savedInspection, ...prev.filter((i) => i.id !== savedInspection.id)])
-        alert("Inspeksi berhasil disimpan dan disetujui!")
+        alert(`Inspeksi kontainer ${savedInspection.containerNumber} berhasil disimpan dan disetujui!`)
       }
     } catch (error: unknown) {
       console.error("Error saving inspection:", error)

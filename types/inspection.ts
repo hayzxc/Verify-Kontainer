@@ -1,3 +1,7 @@
+import type { LocationSource } from "@/lib/validations"
+
+export type { LocationSource }
+
 export interface LocationData {
     latitude: number
     longitude: number
@@ -11,6 +15,8 @@ export interface LocationData {
         postalCode?: string
         formatted?: string
     }
+    /** Absent on records saved before provenance was tracked. */
+    source?: LocationSource
 }
 
 /** Photo value: single URL string (legacy), array of URLs (multi), or null */

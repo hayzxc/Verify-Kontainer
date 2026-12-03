@@ -13,6 +13,7 @@ import { useAuth } from "@/lib/auth-context"
 import { MapPin, Camera, TreePine, Plus, ImagePlus, Calendar, RotateCcw, Trash2, BookmarkPlus } from "lucide-react"
 import { normalizePhotos, type InspectionData, type LocationData, type PhotoValue } from "@/types/inspection"
 import { MANDATORY_SINGLE_PHOTO_KEYS, getMissingPhotoLabels } from "@/lib/validations"
+import { DEFAULT_DEPO_NAME, DEPO_PRESETS, getDepoPreset, nextDepoLocation } from "@/lib/depo-locations"
 import {
   getInspectionDraftKey,
   saveInspectionDraft,
@@ -27,7 +28,11 @@ function buildFormData(initialData?: InspectionData): InspectionData {
     commodityType: initialData?.commodityType ?? "",
     containerNumber: initialData?.containerNumber ?? "",
     inspectionLocationType: initialData?.inspectionLocationType ?? "",
-    inspectionLocationName: initialData?.inspectionLocationName ?? "",
+    // The depot Select shows DEFAULT_DEPO_NAME for an empty name; store it so the payload matches the UI.
+    inspectionLocationName:
+      initialData?.inspectionLocationType === "depo"
+        ? initialData.inspectionLocationName || DEFAULT_DEPO_NAME
+        : (initialData?.inspectionLocationName ?? ""),
     verificationStage: initialData?.verificationStage ?? "awal",
     notes: initialData?.notes ?? "",
     location: initialData?.location ?? null,
@@ -43,6 +48,35 @@ function buildFormData(initialData?: InspectionData): InspectionData {
     stackingDescription: initialData?.stackingDescription ?? "",
     slicingDescription: initialData?.slicingDescription ?? "",
   }
+}
+
+/** Next container of the same shipper visit: keep the shared fields and location, clear per-container data. */
+function buildNextContainerData(previous: InspectionData): InspectionData {
+  return {
+    ...previous,
+    containerNumber: "",
+    photos: {
+      shipper: null,
+      containerNumber: null,
+      commodity: null,
+      ispm: null,
+      stacking: null,
+      slicing: null,
+      additionalPhotos: [],
+    },
+    stackingDescription: "",
+    slicingDescription: "",
+  }
+}
+
+function normalizeContainerNumber(value: string): string {
+  return value.replace(/\s+/g, "").toUpperCase()
+}
+
+interface SubmittedSeries {
+  formData: InspectionData
+  customDateTime: string
+  containerNumbers: string[]
 }
 
 interface InspectionFormProps {
@@ -120,10 +154,21 @@ export function InspectionForm({ onSave, onSaveDraft, onSelect, initialData }: I
     return buildFormData(undefined)
   })
 
+  const [seriesContainers, setSeriesContainers] = useState<string[]>(() => {
+    if (initialData || typeof window === "undefined") return []
+    const saved = loadInspectionDraft(getInspectionDraftKey(user?.id))
+    return saved && hasMeaningfulInspectionData(saved.formData) ? (saved.savedContainerNumbers ?? []) : []
+  })
+  // An edit form never belongs to a series, even if one is still stored for the new-inspection form.
+  const activeSeries = initialData ? [] : seriesContainers
+  const [lastSubmitted, setLastSubmitted] = useState<SubmittedSeries | null>(null)
+
   const formDataRef = useRef(formData)
   const customDateTimeRef = useRef(customDateTime)
+  const seriesContainersRef = useRef(seriesContainers)
   formDataRef.current = formData
   customDateTimeRef.current = customDateTime
+  seriesContainersRef.current = seriesContainers
 
   useEffect(() => {
     if (initialData) {
@@ -145,11 +190,12 @@ export function InspectionForm({ onSave, onSaveDraft, onSelect, initialData }: I
       saveInspectionDraft(draftKey, {
         formData,
         customDateTime,
+        savedContainerNumbers: seriesContainers,
         updatedAt: new Date().toISOString(),
       })
     }, 400)
     return () => clearTimeout(timer)
-  }, [formData, customDateTime, draftKey, initialData])
+  }, [formData, customDateTime, seriesContainers, draftKey, initialData])
 
   // Synchronously save before browser unload, pagehide, or tab backgrounding
   useEffect(() => {
@@ -159,6 +205,7 @@ export function InspectionForm({ onSave, onSaveDraft, onSelect, initialData }: I
         saveInspectionDraft(draftKey, {
           formData: formDataRef.current,
           customDateTime: customDateTimeRef.current,
+          savedContainerNumbers: seriesContainersRef.current,
           updatedAt: new Date().toISOString(),
         })
       }
@@ -187,6 +234,7 @@ export function InspectionForm({ onSave, onSaveDraft, onSelect, initialData }: I
       clearDraft(draftKey)
       setFormData(buildFormData(undefined))
       setCustomDateTime(toLocalDatetimeString(new Date()))
+      setSeriesContainers([])
       setHasRestoredDraft(false)
       setDraftRestoredAt(null)
     }
@@ -235,6 +283,21 @@ export function InspectionForm({ onSave, onSaveDraft, onSelect, initialData }: I
     setDraftRestoredAt(null)
     setFormData(buildFormData(undefined))
     setCustomDateTime(toLocalDatetimeString(new Date()))
+    setSeriesContainers([])
+  }
+
+  const handleFinishSeries = () => {
+    if (!confirm("Akhiri rangkaian dan kosongkan form? Isian kontainer yang belum dikirim akan dihapus.")) return
+    resetFormState()
+  }
+
+  const handleContinueSeries = () => {
+    if (!lastSubmitted) return
+    setFormData(buildNextContainerData(lastSubmitted.formData))
+    setCustomDateTime(lastSubmitted.customDateTime)
+    setSeriesContainers(lastSubmitted.containerNumbers)
+    setLastSubmitted(null)
+    window.scrollTo({ top: 0, behavior: "smooth" })
   }
 
   const handleSaveDraftClick = async () => {
@@ -289,6 +352,11 @@ export function InspectionForm({ onSave, onSaveDraft, onSelect, initialData }: I
       alert("Nomor Container wajib diisi.")
       return
     }
+    const containerKey = normalizeContainerNumber(formData.containerNumber)
+    if (activeSeries.some((saved) => normalizeContainerNumber(saved) === containerKey)) {
+      alert(`Nomor kontainer ${formData.containerNumber.trim()} sudah disimpan di rangkaian ini.`)
+      return
+    }
     if (!formData.commodityType?.trim()) {
       alert("Silakan pilih Jenis Komoditi terlebih dahulu.")
       return
@@ -312,35 +380,27 @@ export function InspectionForm({ onSave, onSaveDraft, onSelect, initialData }: I
       await onSave(inspection)
       onSelect(inspection)
 
+      const sentContainers = [...activeSeries, formData.containerNumber.trim()]
       if (submitAction === "submit_and_add") {
-        const nextData: InspectionData = {
-          ...formData,
-          containerNumber: "",
-          photos: {
-            shipper: null,
-            containerNumber: null,
-            commodity: null,
-            ispm: null,
-            stacking: null,
-            slicing: null,
-            additionalPhotos: [],
-          },
-          stackingDescription: "",
-          slicingDescription: "",
-          // Keep shipperName, commodityType, notes, and location
-        }
+        const nextData = buildNextContainerData(formData)
         setFormData(nextData)
+        setSeriesContainers(sentContainers)
+        setLastSubmitted(null)
         setHasRestoredDraft(false)
         setDraftRestoredAt(null)
         if (!initialData) {
           saveInspectionDraft(draftKey, {
             formData: nextData,
             customDateTime,
+            savedContainerNumbers: sentContainers,
             updatedAt: new Date().toISOString(),
           })
         }
       } else {
+        // Editing a submitted inspection is not part of a visit, so it cannot be continued.
+        const canContinue = !initialData?.id || initialData.status === "draft"
         resetFormState()
+        setLastSubmitted(canContinue ? { formData, customDateTime, containerNumbers: sentContainers } : null)
         void targetDate
       }
     } catch (error) {
@@ -373,6 +433,29 @@ export function InspectionForm({ onSave, onSaveDraft, onSelect, initialData }: I
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
+          {activeSeries.length > 0 && (
+            <section
+              aria-label="Rangkaian kontainer"
+              className="rounded-lg border border-blue-200 dark:border-blue-900/60 bg-blue-50/40 dark:bg-blue-950/20 p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 text-xs"
+            >
+              <div className="space-y-0.5 min-w-0">
+                <p className="font-semibold text-blue-950 dark:text-blue-100">
+                  Rangkaian {formData.shipperName || "shipper"}: {activeSeries.length} kontainer sudah dikirim
+                </p>
+                <p className="text-blue-800 dark:text-blue-200 break-words">{activeSeries.join(", ")}</p>
+                <p className="text-muted-foreground">Sedang mengisi kontainer ke-{activeSeries.length + 1}.</p>
+              </div>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={handleFinishSeries}
+                className="h-8 text-xs shrink-0 self-end sm:self-auto"
+              >
+                Selesai, Mulai Inspeksi Baru
+              </Button>
+            </section>
+          )}
           {hasRestoredDraft && (
             <div className="bg-amber-50 dark:bg-amber-950/40 border border-amber-300 dark:border-amber-800 rounded-lg p-3 sm:p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 text-xs">
               <div className="flex items-start sm:items-center gap-2.5">
@@ -478,11 +561,25 @@ export function InspectionForm({ onSave, onSaveDraft, onSelect, initialData }: I
                 <Label htmlFor="inspectionLocationType">Tipe Lokasi Pemeriksaan</Label>
                 <Select
                   value={formData.inspectionLocationType || ""}
-                  onValueChange={(value) => setFormData((prev) => ({
-                    ...prev,
-                    inspectionLocationType: value as "depo" | "pabrik",
-                    inspectionLocationName: value === "depo" ? "Depo SPP" : ""
-                  }))}
+                  onValueChange={(value) => setFormData((prev) => {
+                    const nextType = value as "depo" | "pabrik"
+                    if (nextType === "pabrik") {
+                      return {
+                        ...prev,
+                        inspectionLocationType: nextType,
+                        inspectionLocationName: "",
+                        location: prev.location?.source === "depo_preset" ? null : prev.location,
+                      }
+                    }
+                    const nextName = getDepoPreset(prev.inspectionLocationName)?.name ?? DEFAULT_DEPO_NAME
+                    const nextLocation = nextDepoLocation({ role: user?.role, current: prev.location, depoName: nextName })
+                    return {
+                      ...prev,
+                      inspectionLocationType: nextType,
+                      inspectionLocationName: nextName,
+                      location: nextLocation,
+                    }
+                  })}
                 >
                   <SelectTrigger className="mt-2">
                     <SelectValue placeholder="Pilih Tipe Lokasi (Depo / Pabrik)" />
@@ -498,16 +595,22 @@ export function InspectionForm({ onSave, onSaveDraft, onSelect, initialData }: I
                 <div>
                   <Label htmlFor="inspectionLocationName">Pilih Depo</Label>
                   <Select
-                    value={formData.inspectionLocationName || "Depo SPP"}
-                    onValueChange={(value) => setFormData((prev) => ({ ...prev, inspectionLocationName: value }))}
+                    value={formData.inspectionLocationName || DEFAULT_DEPO_NAME}
+                    onValueChange={(value) => setFormData((prev) => ({
+                      ...prev,
+                      inspectionLocationName: value,
+                      location: nextDepoLocation({ role: user?.role, current: prev.location, depoName: value }),
+                    }))}
                   >
                     <SelectTrigger className="mt-2">
                       <SelectValue placeholder="Pilih Depo" />
                     </SelectTrigger>
                     <SelectContent>
-                      <SelectItem value="Depo SPP">Depo SPP</SelectItem>
-                      <SelectItem value="Depo Patriot">Depo Patriot</SelectItem>
-                      <SelectItem value="Depo DSS">Depo DSS</SelectItem>
+                      {DEPO_PRESETS.map((preset) => (
+                        <SelectItem key={preset.name} value={preset.name}>
+                          {preset.name}
+                        </SelectItem>
+                      ))}
                     </SelectContent>
                   </Select>
                 </div>
@@ -694,7 +797,11 @@ export function InspectionForm({ onSave, onSaveDraft, onSelect, initialData }: I
                 <MapPin className="w-4 h-4 sm:w-5 sm:h-5 text-primary" />
                 Lokasi & Waktu
               </h3>
-              <LocationTracker onLocationUpdate={handleLocationUpdate} location={formData.location} />
+              <LocationTracker
+                onLocationUpdate={handleLocationUpdate}
+                location={formData.location}
+                selectedDepoName={formData.inspectionLocationType === "depo" ? (formData.inspectionLocationName || DEFAULT_DEPO_NAME) : undefined}
+              />
             </div>
 
             <div className="flex flex-col sm:flex-row flex-wrap gap-2.5 pt-4">
@@ -748,6 +855,22 @@ export function InspectionForm({ onSave, onSaveDraft, onSelect, initialData }: I
           </form>
         </CardContent>
       </Card>
+
+      {lastSubmitted && !initialData && activeSeries.length === 0 && (
+        <Card className="border-dashed border-2 bg-muted/30">
+          <CardContent className="pt-6 text-center">
+            <p className="text-sm text-muted-foreground mb-4">
+              Baru saja menyimpan inspeksi untuk <strong>{lastSubmitted.formData.shipperName}</strong>.
+              <br />
+              Ingin menambahkan kontainer lain untuk shipper ini?
+            </p>
+            <Button type="button" onClick={handleContinueSeries} variant="outline" className="gap-2">
+              <Plus className="w-4 h-4" />
+              Tambah Kontainer Lain (Shipper Sama)
+            </Button>
+          </CardContent>
+        </Card>
+      )}
     </div>
   )
 }

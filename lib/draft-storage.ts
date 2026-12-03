@@ -3,6 +3,8 @@ import type { InspectionData, BulkInspectionData } from "@/types/inspection"
 export interface InspectionDraftState {
   formData: InspectionData
   customDateTime?: string
+  /** Containers already sent in the current "Simpan & Tambah" series for this shipper. */
+  savedContainerNumbers?: string[]
   updatedAt: string
 }
 

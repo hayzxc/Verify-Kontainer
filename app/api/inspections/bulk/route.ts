@@ -4,7 +4,8 @@ import { verifySession } from "@/lib/auth"
 import { notifyAdmins } from "@/lib/notification-helpers"
 import { apiError, apiSuccess } from "@/lib/api-response"
 import { checkRateLimit, RATE_LIMITS } from "@/lib/rate-limit"
-import { getMissingPhotoLabels, MANDATORY_BULK_PHOTO_KEYS } from "@/lib/validations"
+import { getMissingPhotoLabels, LocationFieldSchema, MANDATORY_BULK_PHOTO_KEYS } from "@/lib/validations"
+import { getDepoPresetLocationError } from "@/lib/depo-locations"
 import { z } from "zod"
 
 const BulkInspectionSchema = z.object({
@@ -20,7 +21,7 @@ const BulkInspectionSchema = z.object({
     createdBy: z.string().optional(),
     createdAt: z.string().optional(),
     verificationStage: z.string().optional(),
-    location: z.any().optional(),
+    location: LocationFieldSchema,
     photos: z.record(z.string(), z.any()).optional(),
 }).superRefine((data, ctx) => {
     if (data.status !== "draft") {
@@ -69,6 +70,16 @@ export async function POST(req: Request) {
             createdAt,
             verificationStage,
         } = result.data
+
+        const presetError = getDepoPresetLocationError({
+            role: session.role,
+            location,
+            locationType: inspectionLocationType,
+            locationName: inspectionLocationName,
+        })
+        if (presetError) {
+            return apiError(presetError.message, presetError.status)
+        }
 
         const isPrivileged = session.role === "verificator" || session.role === "admin"
         let customDate: Date | undefined

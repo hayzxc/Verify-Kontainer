@@ -3,6 +3,7 @@ import { NextResponse } from "next/server"
 import { db } from "@/lib/db"
 import { verifySession } from "@/lib/auth"
 import { InspectionSchema, PaginationSchema } from "@/lib/validations"
+import { getDepoPresetLocationError } from "@/lib/depo-locations"
 import { notifyAdmins } from "@/lib/notification-helpers"
 import { apiError, apiSuccess } from "@/lib/api-response"
 import { checkRateLimit, RATE_LIMITS } from "@/lib/rate-limit"
@@ -157,6 +158,16 @@ export async function POST(req: Request) {
             createdBy,
             createdAt,
         } = result.data
+
+        const presetError = getDepoPresetLocationError({
+            role: session.role,
+            location,
+            locationType: inspectionLocationType,
+            locationName: inspectionLocationName,
+        })
+        if (presetError) {
+            return apiError(presetError.message, presetError.status)
+        }
 
         const isPrivileged = session.role === "verificator" || session.role === "admin"
         const customDate = isPrivileged && createdAt ? new Date(createdAt) : undefined

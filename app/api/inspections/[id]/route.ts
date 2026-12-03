@@ -7,9 +7,17 @@ import { apiError } from "@/lib/api-response"
 import {
     AdminReviewPatchSchema,
     InspectionResubmitSchema,
+    LocationFieldSchema,
     MANDATORY_SINGLE_PHOTO_KEYS,
     getMissingPhotoLabels,
+    type LocationFieldValue,
 } from "@/lib/validations"
+import { getDepoPresetLocationError } from "@/lib/depo-locations"
+
+function isSameLocation(a: LocationFieldValue, b: LocationFieldValue): boolean {
+    if (!a || !b || !("latitude" in a) || !("latitude" in b)) return false
+    return a.latitude === b.latitude && a.longitude === b.longitude && a.source === b.source
+}
 
 function parseInspectionId(idString: string): number | null {
     const id = Number(idString)
@@ -67,12 +75,24 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
 
         const currentInspection = await db.inspection.findUnique({
             where: { id },
-            select: { status: true, createdBy: true, shipperName: true, containerNumber: true, photos: true }
+            select: {
+                status: true,
+                createdBy: true,
+                shipperName: true,
+                containerNumber: true,
+                photos: true,
+                inspectionLocationType: true,
+                inspectionLocationName: true,
+                location: true,
+            }
         })
 
         if (!currentInspection) {
             return apiError("Inspection not found", 404)
         }
+
+        const storedLocationResult = LocationFieldSchema.safeParse(currentInspection.location)
+        const storedLocation = storedLocationResult.success ? storedLocationResult.data : null
 
         const isAdmin = session.role === "admin"
 
@@ -92,6 +112,24 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
             }
 
             const data = parsed.data
+
+            if (
+                data.location !== undefined ||
+                data.inspectionLocationType !== undefined ||
+                data.inspectionLocationName !== undefined
+            ) {
+                const presetError = getDepoPresetLocationError({
+                    role: session.role,
+                    location: data.location !== undefined ? data.location : storedLocation,
+                    locationType: data.inspectionLocationType ?? currentInspection.inspectionLocationType,
+                    locationName: data.inspectionLocationName ?? currentInspection.inspectionLocationName,
+                    locationUnchanged: data.location === undefined || isSameLocation(data.location, storedLocation),
+                })
+                if (presetError) {
+                    return apiError(presetError.message, presetError.status)
+                }
+            }
+
             const targetStatus =
                 currentInspection.status === "draft" && data.status === "draft"
                     ? "draft"
@@ -165,6 +203,18 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
         const adminData = parsedAdmin.data
         if (currentInspection.status === "draft" && (adminData.status === "approved" || adminData.status === "needs_correction")) {
             return apiError("Inspeksi berstatus draft belum dikirim oleh verifikator dan tidak dapat ditinjau", 400)
+        }
+        if (adminData.inspectionLocationType !== undefined || adminData.inspectionLocationName !== undefined) {
+            const presetError = getDepoPresetLocationError({
+                role: session.role,
+                location: storedLocation,
+                locationType: adminData.inspectionLocationType ?? currentInspection.inspectionLocationType,
+                locationName: adminData.inspectionLocationName ?? currentInspection.inspectionLocationName,
+                locationUnchanged: true,
+            })
+            if (presetError) {
+                return apiError(presetError.message, presetError.status)
+            }
         }
         const updateData: Prisma.InspectionUpdateInput = {}
         if (adminData.status) updateData.status = adminData.status

@@ -5,30 +5,21 @@ import { Card } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
-import { Loader2, MapPin, RefreshCw } from "lucide-react"
+import { Loader2, MapPin, RefreshCw, Shuffle } from "lucide-react"
 import { isNativePlatform, getNativePosition } from "@/lib/capacitor-bridge"
-
-interface LocationData {
-  latitude: number
-  longitude: number
-  timestamp: string
-  mapsLink: string
-  address?: {
-    name?: string
-    street?: string
-    city?: string
-    province?: string
-    postalCode?: string
-    formatted?: string
-  }
-}
+import { useAuth } from "@/lib/auth-context"
+import { canUseDepoPreset, generateDepoLocation, getDepoPreset } from "@/lib/depo-locations"
+import type { LocationData, LocationSource } from "@/types/inspection"
 
 interface LocationTrackerProps {
   onLocationUpdate: (location: LocationData) => void
   location: LocationData | null
+  selectedDepoName?: string
 }
 
-export function LocationTracker({ onLocationUpdate, location }: LocationTrackerProps) {
+export function LocationTracker({ onLocationUpdate, location, selectedDepoName }: LocationTrackerProps) {
+  const { user } = useAuth()
+  const selectedPreset = canUseDepoPreset(user?.role) ? getDepoPreset(selectedDepoName) : undefined
   const [isLoading, setIsLoading] = useState(false)
   const [error, setError] = useState("")
   const [manualMode, setManualMode] = useState(false)
@@ -78,7 +69,7 @@ export function LocationTracker({ onLocationUpdate, location }: LocationTrackerP
       try {
         const nativePos = await getNativePosition()
         if (nativePos) {
-          await updateLocation(nativePos.latitude, nativePos.longitude)
+          await updateLocation(nativePos.latitude, nativePos.longitude, "gps")
           setIsLoading(false)
           return
         }
@@ -103,7 +94,7 @@ export function LocationTracker({ onLocationUpdate, location }: LocationTrackerP
           maximumAge: 5 * 60 * 1000,
         })
         const { latitude, longitude } = cached.coords
-        await updateLocation(latitude, longitude)
+        await updateLocation(latitude, longitude, "gps")
         setIsLoading(false)
         return
       } catch {
@@ -122,7 +113,7 @@ export function LocationTracker({ onLocationUpdate, location }: LocationTrackerP
         })
         console.log("High Accuracy Success")
         const { latitude, longitude } = position.coords
-        await updateLocation(latitude, longitude)
+        await updateLocation(latitude, longitude, "gps")
         setIsLoading(false)
         return
       } catch (err: any) {
@@ -140,7 +131,7 @@ export function LocationTracker({ onLocationUpdate, location }: LocationTrackerP
       })
       console.log("Low Accuracy Success")
       const { latitude, longitude } = position.coords
-      await updateLocation(latitude, longitude)
+      await updateLocation(latitude, longitude, "gps")
       setIsLoading(false)
 
     } catch (err: any) {
@@ -166,7 +157,7 @@ export function LocationTracker({ onLocationUpdate, location }: LocationTrackerP
     }
   }
 
-  const updateLocation = async (lat: number, lng: number) => {
+  const updateLocation = async (lat: number, lng: number, source: LocationSource) => {
     const address = await fetchAddress(lat, lng)
 
     const newLocation: LocationData = {
@@ -175,6 +166,7 @@ export function LocationTracker({ onLocationUpdate, location }: LocationTrackerP
       timestamp: new Date().toLocaleString("id-ID"),
       mapsLink: `https://maps.google.com/?q=${lat},${lng}`,
       address,
+      source,
     }
     onLocationUpdate(newLocation)
   }
@@ -189,9 +181,17 @@ export function LocationTracker({ onLocationUpdate, location }: LocationTrackerP
     }
 
     setIsLoading(true)
-    await updateLocation(lat, lng)
+    await updateLocation(lat, lng, "manual")
     setIsLoading(false)
     setError("")
+  }
+
+  const handleRegenerateDepoPoint = () => {
+    const nextLocation = generateDepoLocation(selectedPreset?.name)
+    if (!nextLocation) return
+    setError("")
+    setManualMode(false)
+    onLocationUpdate(nextLocation)
   }
 
   return (
@@ -241,6 +241,28 @@ export function LocationTracker({ onLocationUpdate, location }: LocationTrackerP
                 <RefreshCw className={`w-4 h-4 ${isLoading ? 'animate-spin' : ''}`} />
               </Button>
             </div>
+          </div>
+        )}
+
+        {selectedPreset && (
+          <div className="rounded-lg border border-blue-200 dark:border-blue-900/60 bg-blue-50/40 dark:bg-blue-950/20 p-3 space-y-2">
+            <p className="text-xs font-semibold text-blue-950 dark:text-blue-100 flex items-center gap-1.5">
+              <Shuffle className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
+              Titik Acak Area Depo (Radius {selectedPreset.radiusMeters}m)
+            </p>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={handleRegenerateDepoPoint}
+              className="w-full text-xs h-9 gap-1"
+            >
+              <Shuffle className="w-3 h-3 shrink-0" />
+              Acak ulang titik {selectedPreset.name}
+            </Button>
+            <p className="text-[11px] text-muted-foreground">
+              Titik acak dalam radius {selectedPreset.radiusMeters} m dari {selectedPreset.name}. Pilih depo lewat isian &quot;Pilih Depo&quot;.
+            </p>
           </div>
         )}
 

@@ -18,6 +18,7 @@ import { useRouter } from "next/navigation"
 import { InspectionForm } from "@/components/inspection-form"
 import { VerificationDocument } from "@/components/verification-document"
 import { normalizePhotos, type Inspection, type InspectionData, type InspectionPhotos, type LocationData } from "@/types/inspection"
+import { DEFAULT_DEPO_NAME, nextDepoLocation } from "@/lib/depo-locations"
 
 const MAX_SELECTION = 4
 
@@ -88,7 +89,6 @@ export function VerificatorDashboard({ user }: { user: User }) {
   }, [activeTab])
   const [initialFormData, setInitialFormData] = useState<(InspectionData & { id?: number; status?: string }) | undefined>(undefined)
   const [editingInspectionStatus, setEditingInspectionStatus] = useState<"draft" | "needs_correction" | null>(null)
-  const [lastSavedInspection, setLastSavedInspection] = useState<Inspection | null>(null)
   const [filters, setFilters] = useState<FilterState>({
     search: "",
     status: "",
@@ -215,7 +215,6 @@ export function VerificatorDashboard({ user }: { user: User }) {
         if (wasDraft) {
           setDrafts((prev) => prev.filter((d) => d.id !== updatedInspection.id))
           setInspections((prev) => [updatedInspection, ...prev.filter((i) => i.id !== updatedInspection.id)])
-          setLastSavedInspection(updatedInspection)
         } else {
           setInspections((prev) => prev.map((i) => (i.id === updatedInspection.id ? updatedInspection : i)))
         }
@@ -249,8 +248,7 @@ export function VerificatorDashboard({ user }: { user: User }) {
         const resJson = await res.json()
         const savedInspection: Inspection = resJson.data || resJson
         setInspections((prev) => [savedInspection, ...prev.filter((i) => i.id !== savedInspection.id)])
-        setLastSavedInspection(savedInspection)
-        alert("Inspeksi berhasil dikirim ke Admin untuk verifikasi!")
+        alert(`Inspeksi kontainer ${savedInspection.containerNumber} berhasil dikirim ke Admin untuk verifikasi!`)
       }
     } catch (error: unknown) {
       console.error("Error saving inspection:", error)
@@ -493,7 +491,14 @@ export function VerificatorDashboard({ user }: { user: User }) {
       inspectionLocationName: sourceData.inspectionLocationName || "",
       verificationStage: sourceData.verificationStage || "awal",
       notes: sourceData.notes || "",
-      location: sourceData.location,
+      location:
+        sourceData.inspectionLocationType === "depo"
+          ? nextDepoLocation({
+              role: user.role,
+              current: sourceData.location,
+              depoName: sourceData.inspectionLocationName || DEFAULT_DEPO_NAME,
+            })
+          : sourceData.location,
       photos: {
         shipper: null,
         containerNumber: null,
@@ -749,25 +754,6 @@ export function VerificatorDashboard({ user }: { user: User }) {
               initialData={initialFormData}
             />
 
-            {lastSavedInspection && (
-              <Card className="mt-6 border-dashed border-2 bg-muted/30">
-                <CardContent className="pt-6 text-center">
-                  <p className="text-sm text-muted-foreground mb-4">
-                    Baru saja menyimpan inspeksi untuk <strong>{lastSavedInspection.shipperName}</strong>.
-                    <br />
-                    Ingin menambahkan kontainer lain untuk shipper ini?
-                  </p>
-                  <Button
-                    onClick={() => handleDuplicate(lastSavedInspection)}
-                    variant="outline"
-                    className="gap-2"
-                  >
-                    <Plus className="w-4 h-4" />
-                    Tambah Kontainer Lain (Shipper Sama)
-                  </Button>
-                </CardContent>
-              </Card>
-            )}
           </TabsContent>
 
           <TabsContent value="drafts" className="mt-8">

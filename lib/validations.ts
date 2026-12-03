@@ -49,6 +49,55 @@ export const PhotoValueSchema = z.union([
     z.null(),
 ]).optional();
 
+const INVALID_LOCATION_MESSAGE = "Data lokasi tidak valid. Ambil ulang koordinat lalu kirim lagi.";
+
+export const LocationSourceSchema = z.enum(["gps", "manual", "depo_preset"], {
+    errorMap: () => ({ message: INVALID_LOCATION_MESSAGE }),
+});
+export type LocationSource = z.infer<typeof LocationSourceSchema>;
+
+// Address text comes from reverse geocoding; older records may hold null fields.
+const AddressTextSchema = z.string({ invalid_type_error: INVALID_LOCATION_MESSAGE }).max(1000, INVALID_LOCATION_MESSAGE).nullish();
+
+const LocationAddressSchema = z.object({
+    name: AddressTextSchema,
+    street: AddressTextSchema,
+    city: AddressTextSchema,
+    province: AddressTextSchema,
+    postalCode: AddressTextSchema,
+    formatted: AddressTextSchema,
+});
+
+const CoordinateSchema = (limit: number) =>
+    z.number({ required_error: INVALID_LOCATION_MESSAGE, invalid_type_error: INVALID_LOCATION_MESSAGE })
+        .finite(INVALID_LOCATION_MESSAGE)
+        .min(-limit, INVALID_LOCATION_MESSAGE)
+        .max(limit, INVALID_LOCATION_MESSAGE);
+
+const LocationObjectSchema = z.object({
+    latitude: CoordinateSchema(90),
+    longitude: CoordinateSchema(180),
+    timestamp: z.string({ invalid_type_error: INVALID_LOCATION_MESSAGE }).max(100, INVALID_LOCATION_MESSAGE).nullish(),
+    address: LocationAddressSchema.nullish(),
+    source: LocationSourceSchema.optional(),
+    // mapsLink is rendered as an href, so it is rebuilt from the coordinates instead of trusted.
+}, { invalid_type_error: INVALID_LOCATION_MESSAGE }).transform((location) => ({
+    ...location,
+    mapsLink: `https://maps.google.com/?q=${location.latitude},${location.longitude}`,
+}));
+
+function isEmptyPlainObject(value: unknown): boolean {
+    return typeof value === "object" && value !== null && !Array.isArray(value) && Object.keys(value).length === 0;
+}
+
+// Inspections saved without a location are stored as `{}` and edits send that value back.
+// Treat it as "location not provided" so the stored value is left as-is.
+export const LocationFieldSchema = z.preprocess(
+    (value) => (isEmptyPlainObject(value) ? undefined : value),
+    LocationObjectSchema.nullable().optional()
+);
+export type LocationFieldValue = z.infer<typeof LocationFieldSchema>;
+
 export const InspectionSchema = z.object({
     shipperName: z.string().min(1, "Shipper name is required"),
     commodityType: z.string().min(1, "Commodity type is required"),
@@ -62,7 +111,7 @@ export const InspectionSchema = z.object({
     slicingDescription: z.string().optional(),
     createdBy: z.string().optional(), // Can be inferred from session, but kept for flexibility if needed
     createdAt: z.string().optional(), // Custom inspection/upload date for verificator/admin
-    location: z.any().optional(), // Using any for now as location structure can be complex, can be refined later
+    location: LocationFieldSchema,
     photos: z.record(z.string(), z.any()).optional(), // Loose validation for photos map
 }).superRefine((data, ctx) => {
     if (data.status !== "draft" && !data.containerNumber.trim()) {
@@ -96,7 +145,7 @@ export const InspectionResubmitSchema = z.object({
     stackingDescription: z.string().optional(),
     slicingDescription: z.string().optional(),
     createdAt: z.string().optional(),
-    location: z.record(z.string(), z.unknown()).nullable().optional(),
+    location: LocationFieldSchema,
     photos: z.record(z.string(), PhotoValueSchema).optional(),
 });
 
